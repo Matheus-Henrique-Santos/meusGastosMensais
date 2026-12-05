@@ -27,12 +27,12 @@ class DatabaseSeeder extends Seeder
         $createDefaultCategories->handle($user);
 
         foreach ([
-            ['Banco Digital', AccountType::Checking, '2.350,00'],
-            ['Poupança', AccountType::Savings, '8.000,00'],
-            ['Carteira', AccountType::Wallet, '120,00'],
-            ['Cartão Roxo', AccountType::CreditCard, '0,00'],
-        ] as [$name, $type, $openingBalance]) {
-            $user->accounts()->firstOrCreate(['name' => $name], ['type' => $type, 'opening_balance' => Money::parse($openingBalance)]);
+            ['Banco Digital', AccountType::Checking, '2.350,00', []],
+            ['Poupança', AccountType::Savings, '8.000,00', []],
+            ['Carteira', AccountType::Wallet, '120,00', []],
+            ['Cartão Roxo', AccountType::CreditCard, '0,00', ['closing_day' => 3, 'due_day' => 10, 'credit_limit' => Money::parse('4.000,00')]],
+        ] as [$name, $type, $openingBalance, $billing]) {
+            $user->accounts()->firstOrCreate(['name' => $name], ['type' => $type, 'opening_balance' => Money::parse($openingBalance), ...$billing]);
         }
 
         if ($user->accounts()->whereHas('transactions')->exists()) {
@@ -60,6 +60,14 @@ class DatabaseSeeder extends Seeder
                 categoryId: $category($categoryName),
             ));
         }
+
+        $ledger->purchase($user, new Entry(
+            type: TransactionType::Expense,
+            amount: Money::parse('2.399,00'),
+            occurredOn: $month->addDays(14),
+            description: 'Notebook',
+            accountId: $account('Cartão Roxo'),
+        ), installments: 10);
 
         $ledger->save($user, new Entry(
             type: TransactionType::Transfer,

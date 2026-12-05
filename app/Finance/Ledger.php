@@ -7,10 +7,12 @@ use App\Enums\TransactionType;
 use App\Import\StatementLine;
 use App\Models\Account;
 use App\Models\Category;
+use App\Models\CreditCardInvoice;
 use App\Models\ImportBatch;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
@@ -22,6 +24,8 @@ use LogicException;
  */
 class Ledger
 {
+    public const MAX_INSTALLMENTS = 48;
+
     /**
      * Records a new entry, or changes an existing one, and returns the transaction the
      * user sees (for a transfer: the leg leaving the origin account).
@@ -34,6 +38,10 @@ class Ledger
 
         if ($entry->amount->isZero() || $entry->amount->isNegative()) {
             throw InvalidEntry::nonPositiveAmount();
+        }
+
+        if ($existing?->isInstallment()) {
+            throw InvalidEntry::installmentLocked();
         }
 
         return DB::transaction(fn (): Transaction => $entry->type === TransactionType::Transfer
@@ -61,6 +69,8 @@ class Ledger
         $now = now();
         $rows = [];
         $owned = $user->categories()->whereKey(array_unique($categories))->get(['id', 'kind'])->keyBy('id');
+        $cycle = $account->billingCycle();
+        $invoices = [];
 
         foreach ($lines as $key => $line) {
             if ($line->amount->isZero()) {
@@ -85,6 +95,8 @@ class Ledger
                 'paid' => true,
                 'import_batch_id' => $batch->id,
                 'import_key' => (string) $key,
+                'invoice_id' => $cycle === null ? null : ($invoices[$cycle->invoiceMonthFor($line->date)->toDateString()]
+                    ??= $this->invoice($account, $cycle, $cycle->invoiceMonthFor($line->date))->id),
                 'created_at' => $now,
                 'updated_at' => $now,
             ];
@@ -99,8 +111,125 @@ class Ledger
         return $written;
     }
 
+    /**
+     * A credit card purchase, in one payment or split into instalments. Each instalment
+     * goes on the next invoice; cents that do not split evenly go on the first one
+     * (R$ 100,00 in 3 → 33,34 + 33,33 + 33,33). The whole amount counts against the
+     * limit right away, as banks do.
+     *
+     * @return list<Transaction> the instalments, in order
+     */
+    public function purchase(User $user, Entry $entry, int $installments = 1): array
+    {
+        if ($entry->type !== TransactionType::Expense) {
+            throw InvalidEntry::notACreditCard();
+        }
+
+        if ($entry->amount->isZero() || $entry->amount->isNegative()) {
+            throw InvalidEntry::nonPositiveAmount();
+        }
+
+        if ($installments < 1 || $installments > self::MAX_INSTALLMENTS || $entry->amount->cents < $installments) {
+            throw InvalidEntry::invalidInstallments(self::MAX_INSTALLMENTS);
+        }
+
+        $card = $this->account($user, $entry->accountId, 'accountId', null);
+        $cycle = $card->billingCycle() ?? throw InvalidEntry::notACreditCard();
+        $category = $this->category($user, $entry);
+
+        return DB::transaction(function () use ($user, $entry, $installments, $card, $cycle, $category): array {
+            $group = $installments > 1 ? (string) Str::uuid() : null;
+            $share = intdiv($entry->amount->cents, $installments);
+            $firstInvoice = $cycle->invoiceMonthFor($entry->occurredOn);
+            $suffixed = fn (int $n): string => $installments > 1
+                ? mb_substr($entry->description, 0, 140 - strlen(" ({$n}/{$installments})"))." ({$n}/{$installments})"
+                : $entry->description;
+
+            $written = [];
+
+            for ($n = 1; $n <= $installments; $n++) {
+                $cents = $n === 1 ? $entry->amount->cents - $share * ($installments - 1) : $share;
+
+                $transaction = new Transaction;
+                $transaction->user()->associate($user);
+                $transaction->account()->associate($card);
+                $transaction->category()->associate($category);
+                $transaction->invoice()->associate($this->invoice($card, $cycle, $firstInvoice->addMonthsNoOverflow($n - 1)));
+                $transaction->forceFill([
+                    'installment_group' => $group,
+                    'installment_number' => $group !== null ? $n : null,
+                    'installment_count' => $group !== null ? $installments : null,
+                ]);
+                $transaction->fill([
+                    'type' => TransactionType::Expense,
+                    'amount' => Money::fromCents(-$cents),
+                    'occurred_on' => $entry->occurredOn->addMonthsNoOverflow($n - 1),
+                    'description' => $suffixed($n),
+                    'paid' => true,
+                ])->save();
+
+                $written[] = $transaction;
+            }
+
+            return $written;
+        });
+    }
+
+    /**
+     * Cancels the instalments of a purchase that have not been billed yet (those on
+     * invoices still open or in the future). Billed ones stay, as on the bank statement.
+     * Returns how many were removed.
+     */
+    public function refundInstallments(Transaction $transaction): int
+    {
+        if (! $transaction->isInstallment()) {
+            return 0;
+        }
+
+        return Transaction::query()
+            ->where('installment_group', $transaction->installment_group)
+            ->whereHas('invoice', fn ($query) => $query->whereDate('closing_on', '>', CarbonImmutable::today()))
+            ->delete();
+    }
+
+    /**
+     * Pays (part of) an invoice with a transfer from another account; the card leg points
+     * to the invoice so its status can be derived.
+     */
+    public function payInvoice(User $user, CreditCardInvoice $invoice, Entry $entry): Transaction
+    {
+        if ($invoice->user_id !== $user->id) {
+            throw InvalidEntry::unknownAccount();
+        }
+
+        if ($entry->accountId === $invoice->account_id) {
+            throw InvalidEntry::notAnInvoiceAccount();
+        }
+
+        return DB::transaction(function () use ($user, $invoice, $entry): Transaction {
+            $out = $this->save($user, new Entry(
+                type: TransactionType::Transfer,
+                amount: $entry->amount,
+                occurredOn: $entry->occurredOn,
+                description: $entry->description,
+                accountId: $entry->accountId,
+                paid: true,
+                toAccountId: $invoice->account_id,
+            ));
+
+            [, $in] = $this->legs($out);
+            $in->invoice()->associate($invoice)->save();
+
+            return $out;
+        });
+    }
+
     public function delete(Transaction $transaction): void
     {
+        if ($transaction->isInstallment()) {
+            throw InvalidEntry::installmentLocked();
+        }
+
         DB::transaction(function () use ($transaction): void {
             $transaction->transfer_id !== null
                 ? Transaction::query()->where('transfer_id', $transaction->transfer_id)->delete()
@@ -148,6 +277,8 @@ class Ledger
         $transaction->user()->associate($user);
         $transaction->account()->associate($account);
         $transaction->category()->associate($category);
+        $cycle = $account->billingCycle();
+        $transaction->invoice()->associate($cycle !== null ? $this->invoice($account, $cycle, $cycle->invoiceMonthFor($entry->occurredOn)) : null);
         $transaction->fill([
             'type' => $entry->type,
             'amount' => $entry->type === TransactionType::Expense ? $entry->amount->negate() : $entry->amount,
@@ -194,6 +325,19 @@ class Ledger
             'description' => $entry->description,
             'paid' => $entry->paid,
         ])->save();
+    }
+
+    /**
+     * The card's invoice for that month, created on first use. The unique index decides
+     * if two requests create it at once.
+     */
+    private function invoice(Account $card, BillingCycle $cycle, CarbonImmutable $month): CreditCardInvoice
+    {
+        // Ownership columns stay out of $fillable; this is the one place that sets them.
+        return CreditCardInvoice::unguarded(fn (): CreditCardInvoice => CreditCardInvoice::query()->firstOrCreate(
+            ['account_id' => $card->id, 'reference_month' => $month->toDateString()],
+            ['user_id' => $card->user_id, 'closing_on' => $cycle->closingOn($month)->toDateString(), 'due_on' => $cycle->dueOn($month)->toDateString()],
+        ));
     }
 
     /**

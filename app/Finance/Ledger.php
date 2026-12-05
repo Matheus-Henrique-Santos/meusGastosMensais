@@ -1,0 +1,162 @@
+<?php
+
+namespace App\Finance;
+
+use App\Enums\TransactionType;
+use App\Models\Account;
+use App\Models\Category;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Support\Money;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * The only writer of transactions. It owns the rules that keep balances right:
+ * signed amounts, categories of the matching kind, accounts of the same user, and
+ * transfers written, changed and deleted as one pair inside a database transaction.
+ */
+class Ledger
+{
+    /**
+     * Records a new entry, or changes an existing one, and returns the transaction the
+     * user sees (for a transfer: the leg leaving the origin account).
+     */
+    public function save(User $user, Entry $entry, ?Transaction $existing = null): Transaction
+    {
+        if ($existing !== null && $existing->isTransfer() !== ($entry->type === TransactionType::Transfer)) {
+            throw InvalidEntry::typeChange();
+        }
+
+        if ($entry->amount->isZero() || $entry->amount->isNegative()) {
+            throw InvalidEntry::nonPositiveAmount();
+        }
+
+        return DB::transaction(fn (): Transaction => $entry->type === TransactionType::Transfer
+            ? $this->writeTransfer($user, $entry, $existing)
+            : $this->writeSingle($user, $entry, $existing));
+    }
+
+    public function delete(Transaction $transaction): void
+    {
+        DB::transaction(function () use ($transaction): void {
+            $transaction->transfer_id !== null
+                ? Transaction::query()->where('transfer_id', $transaction->transfer_id)->delete()
+                : $transaction->delete();
+        });
+    }
+
+    /**
+     * Marks the entry (both legs, for a transfer) as paid or pending.
+     */
+    public function setPaid(Transaction $transaction, bool $paid): void
+    {
+        $query = $transaction->transfer_id !== null
+            ? Transaction::query()->where('transfer_id', $transaction->transfer_id)
+            : Transaction::query()->whereKey($transaction->id);
+
+        $query->update(['paid' => $paid]);
+    }
+
+    /**
+     * Both legs of a transfer, origin first.
+     *
+     * @return array{0: Transaction, 1: Transaction}
+     */
+    public function legs(Transaction $transaction): array
+    {
+        $legs = Transaction::query()
+            ->where('transfer_id', $transaction->transfer_id)
+            ->orderBy('amount')
+            ->get();
+
+        return [$legs->firstOrFail(), $legs->lastOrFail()];
+    }
+
+    private function writeSingle(User $user, Entry $entry, ?Transaction $existing): Transaction
+    {
+        $account = $this->account($user, $entry->accountId, 'accountId', $existing?->account_id);
+        $category = $this->category($user, $entry);
+
+        $transaction = $existing ?? new Transaction;
+        $transaction->user()->associate($user);
+        $transaction->account()->associate($account);
+        $transaction->category()->associate($category);
+        $transaction->fill([
+            'type' => $entry->type,
+            'amount' => $entry->type === TransactionType::Expense ? $entry->amount->negate() : $entry->amount,
+            'occurred_on' => $entry->occurredOn,
+            'description' => $entry->description,
+            'paid' => $entry->paid,
+        ])->save();
+
+        return $transaction;
+    }
+
+    private function writeTransfer(User $user, Entry $entry, ?Transaction $existing): Transaction
+    {
+        [$out, $in] = $existing !== null ? $this->legs($existing) : [new Transaction, new Transaction];
+
+        if ($entry->toAccountId === null) {
+            throw InvalidEntry::missingDestination();
+        }
+
+        if ($entry->toAccountId === $entry->accountId) {
+            throw InvalidEntry::sameAccount();
+        }
+
+        $from = $this->account($user, $entry->accountId, 'accountId', $out->exists ? $out->account_id : null);
+        $to = $this->account($user, $entry->toAccountId, 'toAccountId', $in->exists ? $in->account_id : null);
+        $transferId = $existing?->transfer_id ?? (string) Str::uuid();
+
+        $this->writeLeg($out, $user, $from, $entry->amount->negate(), $entry, $transferId);
+        $this->writeLeg($in, $user, $to, $entry->amount, $entry, $transferId);
+
+        return $out;
+    }
+
+    private function writeLeg(Transaction $leg, User $user, Account $account, Money $amount, Entry $entry, string $transferId): void
+    {
+        $leg->user()->associate($user);
+        $leg->account()->associate($account);
+        $leg->category()->dissociate();
+        $leg->transfer_id = $transferId;
+        $leg->fill([
+            'type' => TransactionType::Transfer,
+            'amount' => $amount,
+            'occurred_on' => $entry->occurredOn,
+            'description' => $entry->description,
+            'paid' => $entry->paid,
+        ])->save();
+    }
+
+    /**
+     * The user's account; archived ones are refused unless the transaction already lives there.
+     */
+    private function account(User $user, int $id, string $field, ?int $current): Account
+    {
+        $account = $user->accounts()->find($id) ?? throw InvalidEntry::unknownAccount($field);
+
+        if ($account->isArchived() && $account->id !== $current) {
+            throw InvalidEntry::archivedAccount($field);
+        }
+
+        return $account;
+    }
+
+    private function category(User $user, Entry $entry): ?Category
+    {
+        if ($entry->categoryId === null) {
+            return null;
+        }
+
+        $category = $user->categories()->find($entry->categoryId) ?? throw InvalidEntry::unknownCategory();
+        $expected = $entry->type->categoryKind();
+
+        if ($category->kind !== $expected) {
+            throw InvalidEntry::categoryKindMismatch(mb_strtolower((string) $expected?->label()));
+        }
+
+        return $category;
+    }
+}

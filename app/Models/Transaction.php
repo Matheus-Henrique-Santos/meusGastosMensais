@@ -27,12 +27,17 @@ use Illuminate\Support\Carbon;
  * @property string|null $transfer_id
  * @property int|null $import_batch_id
  * @property string|null $import_key
+ * @property int|null $invoice_id
+ * @property string|null $installment_group
+ * @property int|null $installment_number
+ * @property int|null $installment_count
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read User $user
  * @property-read Account $account
  * @property-read Category|null $category
  * @property-read ImportBatch|null $importBatch
+ * @property-read CreditCardInvoice|null $invoice
  */
 class Transaction extends Model
 {
@@ -73,6 +78,19 @@ class Transaction extends Model
         return $this->belongsTo(ImportBatch::class);
     }
 
+    /**
+     * @return BelongsTo<CreditCardInvoice, $this>
+     */
+    public function invoice(): BelongsTo
+    {
+        return $this->belongsTo(CreditCardInvoice::class, 'invoice_id');
+    }
+
+    public function isInstallment(): bool
+    {
+        return $this->installment_group !== null;
+    }
+
     public function isTransfer(): bool
     {
         return $this->type === TransactionType::Transfer;
@@ -88,6 +106,8 @@ class Transaction extends Model
             'amount' => AsMoney::class,
             'occurred_on' => 'date',
             'paid' => 'boolean',
+            'installment_number' => 'integer',
+            'installment_count' => 'integer',
         ];
     }
 }

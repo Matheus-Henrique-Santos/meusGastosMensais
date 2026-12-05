@@ -26,6 +26,16 @@ class AccountFactory extends Factory
         ];
     }
 
+    public function creditCard(int $closingDay = 3, int $dueDay = 10, string $limit = '5.000,00'): static
+    {
+        return $this->state(fn () => [
+            'type' => AccountType::CreditCard,
+            'closing_day' => $closingDay,
+            'due_day' => $dueDay,
+            'credit_limit' => Money::parse($limit),
+        ]);
+    }
+
     public function archived(): static
     {
         return $this->state(fn () => ['archived_at' => now()]);

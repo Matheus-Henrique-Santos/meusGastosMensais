@@ -1,0 +1,161 @@
+<?php
+
+use App\Enums\TransactionType;
+use App\Finance\AccountBalances;
+use App\Finance\Entry;
+use App\Finance\InvalidEntry;
+use App\Finance\InvoiceStatus;
+use App\Finance\InvoiceSummary;
+use App\Finance\Ledger;
+use App\Import\StatementImporter;
+use App\Import\StatementLine;
+use App\Models\Account;
+use App\Models\Category;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Support\Money;
+use Carbon\CarbonImmutable;
+
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-05 10:00'));
+
+    $this->user = User::factory()->create();
+    $this->card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10, limit: '5.000,00')->create(['name' => 'Cartão']);
+    $this->checking = Account::factory()->for($this->user)->create(['opening_balance' => Money::parse('3.000,00')]);
+    $this->category = Category::factory()->for($this->user)->create(['name' => 'Eletrônicos']);
+    $this->ledger = app(Ledger::class);
+
+    $this->buy = fn (string $amount, string $date, int $installments = 1, string $description = 'Fone') => $this->ledger->purchase($this->user, new Entry(
+        type: TransactionType::Expense,
+        amount: Money::parse($amount),
+        occurredOn: CarbonImmutable::parse($date),
+        description: $description,
+        accountId: $this->card->id,
+        categoryId: $this->category->id,
+    ), $installments);
+});
+
+/**
+ * @param  list<Transaction>  $installments
+ * @return list<array{string, int, string, string}>
+ */
+function installmentRows(array $installments): array
+{
+    return array_map(fn (Transaction $t) => [
+        $t->description,
+        $t->amount->cents,
+        $t->occurred_on->toDateString(),
+        $t->invoice->reference_month->toDateString(),
+    ], $installments);
+}
+
+it('splits a purchase into instalments on consecutive invoices, extra cents on the first', function () {
+    $rows = ($this->buy)('100,00', '2026-12-02', 3, 'Fone');
+
+    expect(installmentRows($rows))->toBe([
+        ['Fone (1/3)', -3334, '2026-12-02', '2026-12-01'],
+        ['Fone (2/3)', -3333, '2027-01-02', '2027-01-01'],
+        ['Fone (3/3)', -3333, '2027-02-02', '2027-02-01'],
+    ])
+        ->and(collect($rows)->pluck('installment_group')->unique())->toHaveCount(1)
+        ->and(collect($rows)->every(fn (Transaction $t) => $t->paid && $t->category_id === $this->category->id))->toBeTrue();
+});
+
+it('sends a purchase made on the closing day to the next invoice', function () {
+    [$onClosing] = ($this->buy)('50,00', '2026-12-03');
+    [$before] = ($this->buy)('50,00', '2026-12-02');
+
+    expect($onClosing->invoice->reference_month->toDateString())->toBe('2027-01-01')
+        ->and($onClosing->invoice->closing_on->toDateString())->toBe('2027-01-03')
+        ->and($onClosing->invoice->due_on->toDateString())->toBe('2027-01-10')
+        ->and($before->invoice->reference_month->toDateString())->toBe('2026-12-01')
+        ->and($onClosing->installment_group)->toBeNull();
+});
+
+it('counts the whole purchase against the limit at once and frees it with payments', function () {
+    ($this->buy)('1.200,00', '2026-12-04', 12);
+
+    $available = fn () => $this->card->fresh()->credit_limit->add(app(AccountBalances::class)->for($this->user)[$this->card->id]);
+
+    expect($available()->format())->toBe('R$ 3.800,00');
+
+    $invoice = $this->card->invoices()->orderBy('reference_month')->firstOrFail();
+    $this->ledger->payInvoice($this->user, $invoice, new Entry(TransactionType::Transfer, Money::parse('100,00'), CarbonImmutable::parse('2027-01-10'), 'Pagamento fatura', $this->checking->id));
+
+    expect($available()->format())->toBe('R$ 3.900,00')
+        ->and(app(AccountBalances::class)->for($this->user)[$this->checking->id]->format())->toBe('R$ 2.900,00');
+});
+
+it('derives invoice totals, payments and status', function () {
+    ($this->buy)('300,00', '2026-11-20', 3); // Dec, Jan, Feb invoices
+    ($this->buy)('50,00', '2026-12-01');      // Dec invoice
+
+    [$december, $january] = InvoiceSummary::forCard($this->card);
+
+    expect($december->total->format())->toBe('R$ 150,00')
+        ->and($december->status())->toBe(InvoiceStatus::Closed)
+        ->and($january->status())->toBe(InvoiceStatus::Open);
+
+    $this->ledger->payInvoice($this->user, $december->invoice, new Entry(TransactionType::Transfer, Money::parse('100,00'), CarbonImmutable::today(), 'Pagamento parcial', $this->checking->id));
+    [$december] = InvoiceSummary::forCard($this->card);
+
+    expect([$december->paid->format(), $december->remaining()->format(), $december->status()])->toBe(['R$ 100,00', 'R$ 50,00', InvoiceStatus::Closed])
+        ->and($december->status(CarbonImmutable::parse('2026-12-11')))->toBe(InvoiceStatus::Overdue);
+
+    $this->ledger->payInvoice($this->user, $december->invoice, new Entry(TransactionType::Transfer, Money::parse('50,00'), CarbonImmutable::today(), 'Pagamento final', $this->checking->id));
+    [$december] = InvoiceSummary::forCard($this->card);
+
+    expect($december->status(CarbonImmutable::parse('2026-12-11')))->toBe(InvoiceStatus::Paid);
+});
+
+it('refunds only the instalments not billed yet', function () {
+    $rows = ($this->buy)('600,00', '2026-11-20', 6); // Dec (closed on the 3rd) … May
+
+    expect($this->ledger->refundInstallments($rows[2]))->toBe(5);
+
+    expect(Transaction::query()->where('installment_group', $rows[0]->installment_group)->pluck('description')->all())->toBe(['Fone (1/6)']);
+});
+
+it('keeps instalments from being edited or deleted one by one', function () {
+    [$first] = ($this->buy)('100,00', '2026-12-04', 2);
+
+    expect(fn () => $this->ledger->delete($first))->toThrow(InvalidEntry::class, 'estorne a compra')
+        ->and(fn () => $this->ledger->save($this->user, new Entry(TransactionType::Expense, Money::parse('1,00'), CarbonImmutable::today(), 'x', $this->card->id), $first))
+        ->toThrow(InvalidEntry::class);
+});
+
+it('rejects instalments outside a configured credit card or in impossible numbers', function () {
+    $onChecking = fn () => $this->ledger->purchase($this->user, new Entry(TransactionType::Expense, Money::parse('10,00'), CarbonImmutable::today(), 'x', $this->checking->id), 2);
+
+    expect($onChecking)->toThrow(InvalidEntry::class, 'cartão de crédito')
+        ->and(fn () => ($this->buy)('10,00', '2026-12-04', 0))->toThrow(InvalidEntry::class, 'de 1 a 48 parcelas')
+        ->and(fn () => ($this->buy)('0,02', '2026-12-04', 3))->toThrow(InvalidEntry::class, 'de 1 a 48 parcelas')
+        ->and(Transaction::query()->count())->toBe(0);
+});
+
+it('puts single card entries and imported card lines on the right invoice, moving them when the date changes', function () {
+    $entry = fn (string $date) => new Entry(TransactionType::Expense, Money::parse('20,00'), CarbonImmutable::parse($date), 'Padaria', $this->card->id);
+
+    $transaction = $this->ledger->save($this->user, $entry('2026-12-02'));
+    expect($transaction->invoice->reference_month->toDateString())->toBe('2026-12-01');
+
+    $transaction = $this->ledger->save($this->user, $entry('2026-12-04'), $transaction);
+    expect($transaction->fresh()->invoice->reference_month->toDateString())->toBe('2027-01-01');
+
+    app(StatementImporter::class)->import($this->user, $this->card, [
+        new StatementLine(CarbonImmutable::parse('2026-12-01'), Money::parse('-30,00'), 'Mercado'),
+        new StatementLine(CarbonImmutable::parse('2026-12-10'), Money::parse('-40,00'), 'Farmácia'),
+    ], 'cartao.csv', 'csv');
+
+    expect(Transaction::query()->whereIn('description', ['Mercado', 'Farmácia'])->orderBy('occurred_on')->with('invoice')->get()
+        ->map(fn (Transaction $t) => $t->invoice?->reference_month->toDateString())->all())->toBe(['2026-12-01', '2027-01-01']);
+});
+
+it('only pays invoices of the user from another account', function () {
+    [$purchase] = ($this->buy)('10,00', '2026-12-04');
+    $invoice = $purchase->invoice;
+    $pay = fn (User $user, int $from) => $this->ledger->payInvoice($user, $invoice, new Entry(TransactionType::Transfer, Money::parse('10,00'), CarbonImmutable::today(), 'x', $from));
+
+    expect(fn () => $pay($this->user, $this->card->id))->toThrow(InvalidEntry::class, 'outra conta')
+        ->and(fn () => $pay(User::factory()->create(), $this->checking->id))->toThrow(InvalidEntry::class);
+});

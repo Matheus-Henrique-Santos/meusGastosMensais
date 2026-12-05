@@ -54,4 +54,24 @@ final class InvalidEntry extends DomainException
     {
         return new self('Uma transferência não vira receita ou despesa: exclua e lance de novo.', 'type');
     }
+
+    public static function notACreditCard(): self
+    {
+        return new self('Parcelamento só existe em cartão de crédito com fechamento e vencimento definidos.', 'accountId');
+    }
+
+    public static function invalidInstallments(int $max): self
+    {
+        return new self("Escolha de 1 a {$max} parcelas, de pelo menos R$ 0,01 cada.", 'installments');
+    }
+
+    public static function installmentLocked(): self
+    {
+        return new self('Parcelas não são editadas uma a uma: estorne a compra e lance de novo.', 'amount');
+    }
+
+    public static function notAnInvoiceAccount(): self
+    {
+        return new self('Pague a fatura a partir de outra conta sua.', 'accountId');
+    }
 }

@@ -18,6 +18,7 @@
             ['label' => 'Orçamentos', 'route' => 'budgets.index', 'icon' => 'M4 19h16M7 16V9m5 7V5m5 11v-4'],
             ['label' => 'Recorrências', 'route' => 'recurring.index', 'icon' => 'M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4'],
             ['label' => 'Importar extrato', 'route' => 'imports.index', 'icon' => 'M12 4v12m0 0l-4-4m4 4l4-4M4 20h16'],
+            ['label' => 'Conexões', 'route' => 'banking.index', 'icon' => 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1'],
             ['label' => 'Regras', 'route' => 'rules.index', 'icon' => 'M4 6h16M4 12h10M4 18h6m10-3l-3 3-1.5-1.5'],
             ['label' => 'Contas', 'route' => 'accounts.index', 'icon' => 'M3 10l9-6 9 6M5 10v8m4-8v8m6-8v8m4-8v8M3 20h18'],
             ['label' => 'Categorias', 'route' => 'categories.index', 'icon' => 'M4 6h7v7H4V6zm9 0h7v7h-7V6zM4 15h7v5H4v-5zm9 0h7v5h-7v-5z'],

@@ -28,5 +28,6 @@ Route::middleware('auth')->group(function () {
     Route::view('/importar', 'imports.index')->name('imports.index');
     Route::view('/regras', 'rules.index')->name('rules.index');
     Route::view('/orcamentos', 'budgets.index')->name('budgets.index');
+    Route::view('/recorrencias', 'recurring.index')->name('recurring.index');
     Route::view('/cartoes/{account}', 'cards.show')->whereNumber('account')->name('cards.show');
 });

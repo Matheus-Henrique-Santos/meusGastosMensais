@@ -9,7 +9,7 @@ Cada item é entregue com testes, CI verde e critérios de aceite definidos ante
 - [x] 5. Regras de categorização automática
 - [x] 6. Cartão de crédito: faturas, compras parceladas e pagamento de fatura
 - [x] 7. Orçamento mensal por categoria com alertas em 80% e 100%
-- [ ] 8. Recorrências (contas fixas) geradas por agendamento idempotente
+- [x] 8. Recorrências (contas fixas) geradas por agendamento idempotente
 - [ ] 9. Conector de agregação bancária (contrato, driver fake, webhook assinado com HMAC, sincronização em fila)
 - [ ] 10. Painel: fluxo de caixa, gastos por categoria e evolução do saldo
 - [ ] 11. Metas de economia

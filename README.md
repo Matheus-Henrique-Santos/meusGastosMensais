@@ -15,6 +15,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Cartão de crédito** com fechamento, vencimento e limite: compras à vista ou em até 48 parcelas caem na fatura certa, a fatura mostra total, pago, falta e situação (aberta, fechada, paga, vencida), o pagamento sai de outra conta e libera o limite, e o estorno cancela as parcelas ainda não faturadas.
 - **Regras de categorização** ("contém uber → Transporte", com conta e faixa de valor opcionais e prioridade), aplicadas na importação e sob demanda aos lançamentos sem categoria; dá para criar uma regra a partir de um lançamento.
 - **Orçamentos mensais** por categoria (o da categoria inclui as subcategorias): planejado × gasto com barra de progresso, cópia do mês anterior e aviso no app e por e-mail ao chegar a 80% e ao passar de 100% — uma vez por limite.
+- **Recorrências** (aluguel, salário, assinaturas) semanais, mensais ou anuais, com fim opcional: viram lançamentos pendentes 30 dias antes, por um comando agendado diário; dia 31 cai no último dia dos meses curtos e editar refaz só os pendentes daqui para frente.
 
 ## Stack
 
@@ -35,6 +36,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Fatura derivada, como o saldo.** A fatura guarda só a competência e as datas; total e pagamentos vêm dos lançamentos que apontam para ela. Compra no dia do fechamento vai para a fatura seguinte, dias além do fim do mês caem no último dia, e os centavos que não dividem igualmente ficam na 1ª parcela (R$ 100,00 em 3× = 33,34 + 33,33 + 33,33). A compra parcelada consome o limite inteiro na hora, como no banco.
 - **Regras previsíveis e que não atropelam o usuário.** A ordem de avaliação é explícita (prioridade, depois o texto mais específico, depois a regra mais antiga), uma regra de despesa nunca categoriza uma entrada, e só lançamentos sem categoria são tocados — o que a pessoa escolheu à mão fica.
 - **Alertas que saem uma vez.** O Ledger dispara um evento só depois do commit; cada limite (80%, 100%) é reservado com um insert num índice único, então dois lançamentos simultâneos não geram aviso duplicado, e cruzar os dois de uma vez manda só o maior. Só despesa paga conta — conta pendente ainda não é dinheiro gasto.
+- **Agendamento idempotente.** Cada recorrência guarda até onde já gerou e a próxima execução começa depois disso — rodar duas vezes não duplica e um lançamento apagado não volta; um índice único (recorrência, data) segura duas execuções simultâneas. As datas são sempre calculadas a partir da primeira ocorrência, nunca da anterior, para o dia 31 não "escorregar" para o 28.
 - **Dados por usuário, sempre.** Todo registro pertence a um usuário e é acessado via Policy; tentar abrir o dado de outra pessoa responde 404.
 - **Datas no fuso de quem usa.** Lançamentos são datas de calendário no Brasil; "hoje" e "este mês" seguem `America/Sao_Paulo`.
 - **Eloquent estrito fora de produção.** Lazy loading, atributos inexistentes e campos descartados em silêncio quebram o teste em vez de virarem bug em produção.

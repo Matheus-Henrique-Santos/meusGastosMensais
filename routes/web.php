@@ -25,4 +25,5 @@ Route::middleware('auth')->group(function () {
     Route::view('/contas', 'accounts.index')->name('accounts.index');
     Route::view('/categorias', 'categories.index')->name('categories.index');
     Route::view('/lancamentos', 'transactions.index')->name('transactions.index');
+    Route::view('/importar', 'imports.index')->name('imports.index');
 });

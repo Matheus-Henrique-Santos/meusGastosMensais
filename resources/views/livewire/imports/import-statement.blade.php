@@ -1,0 +1,161 @@
+<div>
+    <x-page-header title="Importar extrato" description="Traga o extrato do banco em OFX ou CSV. Nada é gravado antes da sua confirmação, e lançamentos repetidos são ignorados." />
+
+    <x-flash :status="$notice" :error="$problem" />
+
+    {{-- Steps --}}
+    @php
+        $steps = ['upload' => 'Arquivo', 'mapping' => 'Colunas', 'preview' => 'Conferência'];
+        $order = array_keys($steps);
+    @endphp
+    <ol class="mb-6 flex flex-wrap items-center gap-2 text-sm" aria-label="Etapas">
+        @foreach ($steps as $key => $label)
+            @continue($key === 'mapping' && $format === 'ofx')
+            @php($state = array_search($key, $order) <=> array_search($step, $order))
+            <li @class([
+                'flex items-center gap-2 rounded-full px-3 py-1 font-medium',
+                'bg-brand-600 text-white' => $state === 0,
+                'bg-brand-50 text-brand-700' => $state < 0,
+                'bg-ink-100 text-ink-500' => $state > 0,
+            ]) @if ($state === 0) aria-current="step" @endif>{{ $label }}</li>
+        @endforeach
+    </ol>
+
+    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <section class="card p-6">
+            @if ($step === 'upload' || $step === 'mapping')
+                <div class="grid gap-5 sm:grid-cols-2">
+                    <div>
+                        <label for="import-account" class="field-label">Conta do extrato</label>
+                        <select id="import-account" wire:model="accountId" class="field-input" @error('accountId') aria-invalid="true" @enderror>
+                            <option value="">Escolha…</option>
+                            @foreach ($accounts as $account)
+                                <option value="{{ $account->id }}">{{ $account->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('accountId') <p class="field-error">{{ $message }}</p> @enderror
+                        @if ($accounts->isEmpty())
+                            <p class="mt-2 text-sm text-ink-500">Você ainda não tem contas ativas. <a href="{{ route('accounts.index') }}" class="font-semibold text-brand-700 hover:underline">Cadastre uma conta</a>.</p>
+                        @endif
+                    </div>
+
+                    <div>
+                        <label for="import-file" class="field-label">Arquivo (.ofx ou .csv, até 2 MB)</label>
+                        <input id="import-file" type="file" wire:model="file" accept=".ofx,.csv,.txt"
+                               class="block w-full text-sm text-ink-600 file:mr-3 file:rounded-xl file:border-0 file:bg-brand-50 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-brand-700 hover:file:bg-brand-100"
+                               @error('file') aria-invalid="true" @enderror>
+                        <p wire:loading wire:target="file" class="mt-2 text-sm text-ink-500">Enviando…</p>
+                        @error('file') <p class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                </div>
+            @endif
+
+            @if ($step === 'upload' && $format === 'ofx')
+                <div class="mt-6 flex items-center justify-between gap-3 rounded-2xl bg-brand-50 px-4 py-3 text-sm text-brand-800">
+                    <span>Extrato OFX reconhecido. Os lançamentos já têm identificador do banco.</span>
+                    <x-button wire:click="analyze" wire:loading.attr="disabled" wire:target="analyze">Conferir lançamentos</x-button>
+                </div>
+            @endif
+
+            @if ($step === 'mapping')
+                <div class="mt-8">
+                    <h2 class="text-base font-semibold text-ink-900">Quais colunas usar?</h2>
+                    <p class="mt-1 text-sm text-ink-500">Valores negativos são despesas e positivos são receitas. Aceitamos "-1.234,56", "1234.56" e "(80,00)".</p>
+
+                    <div class="mt-4 grid gap-4 sm:grid-cols-3">
+                        @foreach (['dateColumn' => 'Data', 'descriptionColumn' => 'Descrição', 'amountColumn' => 'Valor'] as $property => $label)
+                            <div>
+                                <label for="import-{{ $property }}" class="field-label">{{ $label }}</label>
+                                <select id="import-{{ $property }}" wire:model="{{ $property }}" class="field-input" @error($property) aria-invalid="true" @enderror>
+                                    <option value="">Escolha…</option>
+                                    @foreach ($columns as $index => $column)
+                                        <option value="{{ $index }}">{{ $column }}</option>
+                                    @endforeach
+                                </select>
+                                @error($property) <p class="field-error">{{ $message }}</p> @enderror
+                            </div>
+                        @endforeach
+                    </div>
+
+                    <label class="mt-4 flex items-center gap-2 text-sm text-ink-700">
+                        <input type="checkbox" wire:model.live="hasHeader" class="size-4 rounded border-ink-300 text-brand-600 focus:ring-brand-200">
+                        A primeira linha é o cabeçalho
+                    </label>
+
+                    <div class="mt-5 overflow-x-auto rounded-2xl border border-ink-100">
+                        <table class="w-full text-left text-sm">
+                            <caption class="sr-only">Primeiras linhas do arquivo</caption>
+                            <tbody class="divide-y divide-ink-100">
+                                @foreach ($sample as $i => $row)
+                                    <tr @class(['bg-ink-50 font-semibold text-ink-700' => $i === 0 && $hasHeader, 'text-ink-600' => ! ($i === 0 && $hasHeader)])>
+                                        @foreach ($row as $cell)
+                                            <td class="max-w-56 truncate px-3 py-2">{{ $cell }}</td>
+                                        @endforeach
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="mt-6 flex justify-end gap-2">
+                        <x-button variant="secondary" wire:click="restart">Recomeçar</x-button>
+                        <x-button wire:click="analyze" wire:loading.attr="disabled" wire:target="analyze">Conferir lançamentos</x-button>
+                    </div>
+                </div>
+            @endif
+
+            @if ($step === 'preview')
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                        <h2 class="text-base font-semibold text-ink-900">Confira antes de importar</h2>
+                        <p class="mt-1 text-sm text-ink-500">
+                            {{ $newCount }} {{ $newCount === 1 ? 'lançamento novo' : 'lançamentos novos' }} somando
+                            <span @class(['font-semibold tabular-nums', 'text-expense-600' => $newTotal->isNegative(), 'text-income-600' => ! $newTotal->isNegative()])>{{ $newTotal->format() }}</span>.
+                            @if (count($rows) > $newCount)
+                                {{ count($rows) - $newCount }} já {{ count($rows) - $newCount === 1 ? 'existe' : 'existem' }} na conta e {{ count($rows) - $newCount === 1 ? 'será ignorado' : 'serão ignorados' }}.
+                            @endif
+                        </p>
+                    </div>
+                    <div class="flex gap-2">
+                        <x-button variant="secondary" wire:click="back">Voltar</x-button>
+                        <x-button wire:click="confirm" wire:loading.attr="disabled" wire:target="confirm" :disabled="$newCount === 0">
+                            Importar {{ $newCount }}
+                        </x-button>
+                    </div>
+                </div>
+                @error('file') <p class="field-error mt-3">{{ $message }}</p> @enderror
+                @error('accountId') <p class="field-error mt-3">{{ $message }}</p> @enderror
+
+                <ul class="mt-5 max-h-[32rem] divide-y divide-ink-100 overflow-y-auto rounded-2xl border border-ink-100">
+                    @foreach ($rows as $i => $row)
+                        <li wire:key="row-{{ $i }}" @class(['flex items-center gap-3 px-4 py-2.5 text-sm', 'opacity-50' => $row['duplicate']])>
+                            <span class="w-20 shrink-0 text-ink-500 tabular-nums">{{ \Carbon\CarbonImmutable::parse($row['date'])->format('d/m/Y') }}</span>
+                            <span class="min-w-0 flex-1 truncate text-ink-800">{{ $row['description'] }}</span>
+                            @if ($row['duplicate'])
+                                <span class="shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600">Já importado</span>
+                            @endif
+                            <span @class(['w-28 shrink-0 text-right font-semibold tabular-nums', 'text-expense-600' => $row['amount'] < 0, 'text-income-600' => $row['amount'] >= 0])>
+                                {{ \App\Support\Money::fromCents($row['amount'])->format() }}
+                            </span>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </section>
+
+        <aside class="card h-fit p-5">
+            <h2 class="text-sm font-semibold text-ink-900">Últimas importações</h2>
+            @forelse ($batches as $batch)
+                <div wire:key="batch-{{ $batch->id }}" class="mt-3 rounded-2xl bg-ink-50 px-3 py-2.5 text-sm">
+                    <p class="truncate font-medium text-ink-800" title="{{ $batch->filename }}">{{ $batch->filename }}</p>
+                    <p class="text-xs text-ink-500">
+                        {{ $batch->account->name }} · {{ $batch->created_at->format('d/m/Y H:i') }}<br>
+                        {{ $batch->imported_count }} {{ $batch->imported_count === 1 ? 'importado' : 'importados' }}, {{ $batch->skipped_count }} {{ $batch->skipped_count === 1 ? 'ignorado' : 'ignorados' }}
+                    </p>
+                </div>
+            @empty
+                <p class="mt-2 text-sm text-ink-500">Nenhuma importação ainda.</p>
+            @endforelse
+        </aside>
+    </div>
+</div>

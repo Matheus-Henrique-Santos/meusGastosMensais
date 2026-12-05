@@ -108,13 +108,22 @@
                 <div class="flex flex-wrap items-start justify-between gap-4">
                     <div>
                         <h2 class="text-base font-semibold text-ink-900">Confira antes de importar</h2>
-                        <p class="mt-1 text-sm text-ink-500">
-                            {{ $newCount }} {{ $newCount === 1 ? 'lançamento novo' : 'lançamentos novos' }} somando
-                            <span @class(['font-semibold tabular-nums', 'text-expense-600' => $newTotal->isNegative(), 'text-income-600' => ! $newTotal->isNegative()])>{{ $newTotal->format() }}</span>.
-                            @if (count($rows) > $newCount)
-                                {{ count($rows) - $newCount }} já {{ count($rows) - $newCount === 1 ? 'existe' : 'existem' }} na conta e {{ count($rows) - $newCount === 1 ? 'será ignorado' : 'serão ignorados' }}.
-                            @endif
-                        </p>
+                        @if ($newCount === 0)
+                            <p class="mt-1 text-sm text-ink-500" data-nothing-new>
+                                Tudo já foi importado: nenhum lançamento novo neste arquivo.
+                                @if (count($rows) > 0)
+                                    {{ count($rows) === 1 ? 'A linha já existe' : 'As '.count($rows).' linhas já existem' }} na conta ou não têm valor.
+                                @endif
+                            </p>
+                        @else
+                            <p class="mt-1 text-sm text-ink-500">
+                                {{ $newCount }} {{ $newCount === 1 ? 'lançamento novo' : 'lançamentos novos' }} somando
+                                <span @class(['font-semibold tabular-nums', 'text-expense-600' => $newTotal->isNegative(), 'text-income-600' => ! $newTotal->isNegative()])>{{ $newTotal->format() }}</span>.
+                                @if (count($rows) > $newCount)
+                                    {{ count($rows) - $newCount }} já {{ count($rows) - $newCount === 1 ? 'existe' : 'existem' }} na conta e {{ count($rows) - $newCount === 1 ? 'será ignorado' : 'serão ignorados' }}.
+                                @endif
+                            </p>
+                        @endif
                     </div>
                     <div class="flex gap-2">
                         <x-button variant="secondary" wire:click="back">Voltar</x-button>

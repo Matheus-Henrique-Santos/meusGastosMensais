@@ -58,7 +58,9 @@ it('marks lines already imported and does not write them again', function () {
     $import()->call('confirm');
 
     $import()
-        ->assertSee('0 lançamentos novos')
+        ->assertSee('Tudo já foi importado: nenhum lançamento novo neste arquivo.')
+        ->assertSee('As 3 linhas já existem na conta ou não têm valor.')
+        ->assertDontSee('0 lançamentos novos')
         ->assertSee('Já importado')
         ->call('confirm')
         ->assertSet('notice', 'Nada novo: todos os lançamentos deste arquivo já estavam na conta.');

@@ -11,8 +11,8 @@
 
     <x-flash :status="$notice" :error="$problem" />
 
-    {{-- Month navigation and totals --}}
-    <div class="mb-6 flex items-center justify-between gap-3">
+    {{-- Month navigation and totals: stacked on phones so the balance never squeezes the month --}}
+    <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div class="flex items-center gap-1">
             <button type="button" wire:click="previousMonth" class="rounded-xl p-2 text-ink-500 hover:bg-white hover:text-ink-900" aria-label="Mês anterior">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6" /></svg>
@@ -22,10 +22,10 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6" /></svg>
             </button>
         </div>
-        <p class="text-right text-sm text-ink-500">Saldo atual nas contas <span class="block text-base font-semibold text-ink-900 tabular-nums">{{ $total->format() }}</span></p>
+        <p class="text-sm text-ink-500 sm:text-right">Saldo atual nas contas <span class="block text-base font-semibold text-ink-900 tabular-nums">{{ $total->format() }}</span></p>
     </div>
 
-    <div class="mb-6 grid gap-4 sm:grid-cols-3">
+    <div class="mb-6 grid gap-4 transition-opacity sm:grid-cols-3" wire:loading.class="opacity-60" wire:loading.attr="aria-busy" wire:target="previousMonth,nextMonth,accountFilter,categoryFilter,typeFilter,statusFilter" data-loading="totals">
         <div class="card p-5">
             <p class="text-sm font-medium text-ink-500">Receitas</p>
             <p class="mt-1 text-2xl font-semibold text-income-600 tabular-nums" data-total="income">{{ $summary->income->format() }}</p>
@@ -91,7 +91,7 @@
             @endif
         </section>
     @else
-        <div class="space-y-6">
+        <div class="space-y-6 transition-opacity" wire:loading.class="opacity-60" wire:loading.attr="aria-busy" wire:target="previousMonth,nextMonth,accountFilter,categoryFilter,typeFilter,statusFilter" data-loading="list">
             @foreach ($days as $day => $entries)
                 <section wire:key="day-{{ $day }}">
                     <h3 class="mb-2 px-1 text-xs font-semibold tracking-wide text-ink-400 uppercase">

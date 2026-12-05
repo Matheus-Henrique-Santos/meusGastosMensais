@@ -221,3 +221,15 @@ it('shows the derived balance on the accounts screen and keeps accounts with his
 
     expect($this->checking->fresh())->not->toBeNull();
 });
+
+it('dims the totals and the list while a filter or month change loads, and stacks the header on phones', function () {
+    $html = $this->actingAs($this->user)->get(route('transactions.index'))->assertOk()->getContent();
+
+    foreach (['totals', 'list'] as $area) {
+        expect($html)->toMatch('/wire:loading\.class="opacity-60" wire:loading\.attr="aria-busy" wire:target="previousMonth,nextMonth,accountFilter,categoryFilter,typeFilter,statusFilter" data-loading="'.$area.'"/');
+    }
+
+    expect($html)->toContain('flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between')
+        ->and($html)->toContain('data-scroll-hint')
+        ->and($html)->toMatch('/<a href="[^"]+\/lancamentos" aria-current="page"/');
+});

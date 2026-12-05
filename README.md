@@ -1,1 +1,53 @@
-# meusGastosMensais
+# Meus Gastos
+
+[![CI](https://github.com/Matheus-Henrique-Santos/meusGastosMensais/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Matheus-Henrique-Santos/meusGastosMensais/actions/workflows/ci.yml)
+
+Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, importação de extratos bancários, orçamento por categoria e metas — para saber para onde vai cada real sem manter planilha.
+
+> Projeto em construção. O que já existe e o que vem a seguir está no [ROADMAP](ROADMAP.md).
+
+## Stack
+
+| Camada | Escolha |
+| --- | --- |
+| Back-end | PHP 8.3+, Laravel 13 |
+| Interface | Blade + Livewire, Tailwind CSS 4 (Vite) |
+| Banco | PostgreSQL 16 |
+| Qualidade | Pest 4, Larastan (nível 6), Pint |
+| CI | GitHub Actions: estilo, análise estática, testes em PHP 8.3 e 8.4 contra PostgreSQL, build do front-end |
+
+## Decisões de projeto
+
+- **Dinheiro em centavos inteiros.** Nenhum valor monetário passa por `float`; formatação e parsing no padrão brasileiro ficam num value object.
+- **Saldo derivado, não armazenado.** O saldo de uma conta é calculado a partir do saldo inicial e dos lançamentos pagos, então não existe saldo "desencontrado" para corrigir.
+- **Dados por usuário, sempre.** Todo registro pertence a um usuário e é acessado via Policy; tentar abrir o dado de outra pessoa responde 404.
+- **Datas no fuso de quem usa.** Lançamentos são datas de calendário no Brasil; "hoje" e "este mês" seguem `America/Sao_Paulo`.
+- **Eloquent estrito fora de produção.** Lazy loading, atributos inexistentes e campos descartados em silêncio quebram o teste em vez de virarem bug em produção.
+- **Autenticação própria e enxuta.** Cadastro e login com Form Requests, senha com letras e números (máx. 72 bytes, limite do bcrypt), sessão regenerada no login e invalidada no logout, bloqueio por e-mail + IP após 5 tentativas e limite de cadastros por visitante.
+
+## Como rodar
+
+Requisitos: PHP 8.3+, Composer, Node 22+ e PostgreSQL.
+
+```bash
+git clone https://github.com/Matheus-Henrique-Santos/meusGastosMensais.git meus-gastos
+cd meus-gastos
+cp .env.example .env            # ajuste DB_* para o seu PostgreSQL
+composer setup                  # instala dependências, gera a chave, migra e compila o front-end
+php artisan db:seed             # opcional: login demo@meusgastos.test / password
+composer dev                    # servidor + Vite em http://localhost:8000
+```
+
+## Qualidade
+
+```bash
+composer test         # Pest
+composer analyse      # Larastan nível 6
+composer lint:check   # Pint
+```
+
+Os testes rodam em SQLite em memória por padrão; no CI rodam contra PostgreSQL 16.
+
+## Licença
+
+MIT

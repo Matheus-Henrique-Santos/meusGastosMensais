@@ -68,17 +68,22 @@
                     <x-button type="submit" variant="ghost">Sair</x-button>
                 </form>
             </header>
-            <nav class="flex gap-1 overflow-x-auto border-b border-ink-200/70 bg-white px-4 py-2 lg:hidden" aria-label="Principal (celular)">
-                @foreach ($navigation as $item)
-                    @php($active = request()->routeIs($item['route']))
-                    <a href="{{ route($item['route']) }}" @if ($active) aria-current="page" @endif
-                       @class([
-                           'shrink-0 rounded-xl px-3 py-1.5 text-sm font-medium',
-                           'bg-brand-50 text-brand-700' => $active,
-                           'text-ink-600' => ! $active,
-                       ])>{{ $item['label'] }}</a>
-                @endforeach
-            </nav>
+            {{-- Scrolls sideways on phones: the fade on the right hints at more items, and the current page is brought into view. --}}
+            <div class="relative lg:hidden">
+                <nav class="flex gap-1 overflow-x-auto border-b border-ink-200/70 bg-white py-2 pr-10 pl-4" aria-label="Principal (celular)"
+                     x-data x-init="$el.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'center' })">
+                    @foreach ($navigation as $item)
+                        @php($active = request()->routeIs($item['route']))
+                        <a href="{{ route($item['route']) }}" @if ($active) aria-current="page" @endif
+                           @class([
+                               'shrink-0 rounded-xl px-3 py-1.5 text-sm font-medium',
+                               'bg-brand-50 text-brand-700' => $active,
+                               'text-ink-600' => ! $active,
+                           ])>{{ $item['label'] }}</a>
+                    @endforeach
+                </nav>
+                <div class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-white" aria-hidden="true" data-scroll-hint></div>
+            </div>
 
             <main class="mx-auto max-w-6xl px-4 py-8 sm:px-8">
                 <x-flash />

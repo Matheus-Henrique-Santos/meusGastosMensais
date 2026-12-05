@@ -1,0 +1,109 @@
+<div>
+    <x-page-header title="Contas" description="Onde o seu dinheiro está: bancos, poupança, carteira e cartões.">
+        <x-slot:actions>
+            @if ($archivedCount > 0)
+                <label class="flex items-center gap-2 text-sm text-ink-600">
+                    <input type="checkbox" wire:model.live="showArchived" class="size-4 rounded border-ink-300 text-brand-600 focus:ring-brand-200">
+                    Mostrar arquivadas ({{ $archivedCount }})
+                </label>
+            @endif
+            <x-button wire:click="create">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-4" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg>
+                Nova conta
+            </x-button>
+        </x-slot:actions>
+    </x-page-header>
+
+    <x-flash :status="$notice" :error="$problem" />
+
+    @if ($accounts->isEmpty())
+        <section class="card flex flex-col items-center px-6 py-14 text-center">
+            <h2 class="text-lg font-semibold text-ink-900">Nenhuma conta ainda</h2>
+            <p class="mt-2 max-w-sm text-sm text-ink-500">Cadastre a sua conta corrente, a poupança, o dinheiro da carteira e os cartões de crédito.</p>
+            <x-button wire:click="create" class="mt-6">Cadastrar a primeira conta</x-button>
+        </section>
+    @else
+        <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            @foreach ($accounts as $account)
+                <li wire:key="account-{{ $account->id }}" @class(['card flex flex-col p-5', 'opacity-60' => $account->isArchived()])>
+                    <div class="flex items-start gap-3">
+                        <span class="grid size-11 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-600">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-5" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="{{ $account->type->icon() }}" />
+                            </svg>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate font-semibold text-ink-900">{{ $account->name }}</p>
+                            <p class="text-sm text-ink-500">
+                                {{ $account->type->label() }}
+                                @if ($account->isArchived())
+                                    · <span class="font-medium">Arquivada</span>
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="mt-5">
+                        <p class="text-xs font-medium tracking-wide text-ink-400 uppercase">Saldo inicial</p>
+                        <p @class([
+                            'mt-0.5 text-xl font-semibold tabular-nums',
+                            'text-expense-600' => $account->opening_balance->isNegative(),
+                            'text-ink-900' => ! $account->opening_balance->isNegative(),
+                        ])>{{ $account->opening_balance->format() }}</p>
+                    </div>
+
+                    <div class="mt-5 flex flex-wrap gap-1 border-t border-ink-100 pt-4">
+                        <x-button variant="ghost" wire:click="edit({{ $account->id }})">Editar</x-button>
+                        @if ($account->isArchived())
+                            <x-button variant="ghost" wire:click="restore({{ $account->id }})">Reativar</x-button>
+                        @else
+                            <x-button variant="ghost" wire:click="archive({{ $account->id }})">Arquivar</x-button>
+                        @endif
+                        <x-button variant="ghost" class="ml-auto text-expense-600 hover:bg-expense-50 hover:text-expense-700"
+                                  wire:click="delete({{ $account->id }})"
+                                  wire:confirm="Excluir a conta {{ $account->name }}? Esta ação não pode ser desfeita.">Excluir</x-button>
+                    </div>
+                </li>
+            @endforeach
+        </ul>
+    @endif
+
+    @if ($showModal)
+        <x-modal :title="$form->account ? 'Editar conta' : 'Nova conta'">
+            <form wire:submit="save" class="space-y-5" novalidate>
+                <div>
+                    <label for="account-name" class="field-label">Nome</label>
+                    <input id="account-name" type="text" wire:model="form.name" class="field-input" maxlength="60" placeholder="Ex.: Nubank, Carteira" autofocus
+                           @error('form.name') aria-invalid="true" @enderror>
+                    @error('form.name') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    <label for="account-type" class="field-label">Tipo</label>
+                    <select id="account-type" wire:model="form.type" class="field-input" @error('form.type') aria-invalid="true" @enderror>
+                        @foreach ($types as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    @error('form.type') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    <label for="account-opening-balance" class="field-label">Saldo inicial</label>
+                    <div class="relative">
+                        <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-ink-400">R$</span>
+                        <input id="account-opening-balance" type="text" inputmode="decimal" wire:model="form.openingBalance" class="field-input pl-10 tabular-nums" placeholder="0,00"
+                               @error('form.openingBalance') aria-invalid="true" @enderror>
+                    </div>
+                    <p class="mt-1.5 text-xs text-ink-500">Quanto havia na conta antes do primeiro lançamento. Use "-" para saldo negativo.</p>
+                    @error('form.openingBalance') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <x-button variant="secondary" wire:click="closeModal">Cancelar</x-button>
+                    <x-button type="submit" wire:loading.attr="disabled" wire:target="save">Salvar</x-button>
+                </div>
+            </form>
+        </x-modal>
+    @endif
+</div>

@@ -170,7 +170,14 @@ class Ledger
             ];
         }
 
-        return $rows === [] ? 0 : Transaction::query()->insertOrIgnore($rows);
+        $written = 0;
+
+        // In blocks, so a long weekly back-fill stays well under the driver's bind limit.
+        foreach (array_chunk($rows, 500) as $block) {
+            $written += Transaction::query()->insertOrIgnore($block);
+        }
+
+        return $written;
     }
 
     /**

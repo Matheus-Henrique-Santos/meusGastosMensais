@@ -15,7 +15,9 @@ Route::middleware('guest')->group(function () {
         ->name('register.store');
 
     Route::get('/entrar', [SessionController::class, 'create'])->name('login');
-    Route::post('/entrar', [SessionController::class, 'store'])->name('login.store');
+    Route::post('/entrar', [SessionController::class, 'store'])
+        ->middleware('throttle:login')
+        ->name('login.store');
 });
 
 Route::middleware('auth')->group(function () {

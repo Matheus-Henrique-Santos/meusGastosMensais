@@ -99,13 +99,30 @@ class RecurringForm extends Form
             // The category must be of the entry's kind: an expense never lands in "Salário".
             'categoryId' => ['nullable', Rule::exists('categories', 'id')->where('user_id', $ownerId)->where('kind', $this->type)],
             'frequency' => ['required', Rule::enum(Frequency::class)],
-            'startsOn' => ['required', 'date_format:Y-m-d'],
+            'startsOn' => ['required', 'date_format:Y-m-d', ...$this->startRange()],
             'endsOn' => ['nullable', 'date_format:Y-m-d', function (string $attribute, mixed $value, Closure $fail): void {
                 if (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $this->startsOn) === 1 && $value < $this->startsOn) {
                     $fail('O fim não pode ser antes do início.');
                 }
             }],
         ];
+    }
+
+    /**
+     * Up to a year back (older starts would only back-fill a pile of pending entries) and
+     * five ahead. An existing recurrence keeps its start without tripping the window.
+     *
+     * @return list<string>
+     */
+    private function startRange(): array
+    {
+        if ($this->recurring !== null && $this->startsOn === $this->recurring->starts_on->toDateString()) {
+            return [];
+        }
+
+        $today = CarbonImmutable::today();
+
+        return ['after_or_equal:'.$today->subYear()->toDateString(), 'before_or_equal:'.$today->addYears(5)->toDateString()];
     }
 
     /**
@@ -119,6 +136,8 @@ class RecurringForm extends Form
             'accountId.required' => 'Escolha a conta.',
             'accountId.exists' => 'Escolha uma das suas contas ativas.',
             'categoryId.exists' => 'Escolha uma categoria do mesmo tipo do lançamento.',
+            'startsOn.after_or_equal' => 'A primeira ocorrência pode ser de até um ano atrás.',
+            'startsOn.before_or_equal' => 'A primeira ocorrência pode ser de até cinco anos à frente.',
             'startsOn.*' => 'Informe a data da primeira ocorrência.',
             'endsOn.date_format' => 'Data inválida.',
         ];

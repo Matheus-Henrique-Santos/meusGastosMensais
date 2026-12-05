@@ -16,6 +16,7 @@
             ['label' => 'Visão geral', 'route' => 'dashboard', 'icon' => 'M3 12l9-9 9 9M5 10v10h4v-6h6v6h4V10'],
             ['label' => 'Lançamentos', 'route' => 'transactions.index', 'icon' => 'M7 7h11l-3-3m3 13H6l3 3'],
             ['label' => 'Orçamentos', 'route' => 'budgets.index', 'icon' => 'M4 19h16M7 16V9m5 7V5m5 11v-4'],
+            ['label' => 'Metas', 'route' => 'goals.index', 'icon' => 'M12 21a9 9 0 100-18 9 9 0 000 18zm0-4a5 5 0 100-10 5 5 0 000 10zm0-4a1 1 0 100-2 1 1 0 000 2z'],
             ['label' => 'Recorrências', 'route' => 'recurring.index', 'icon' => 'M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4'],
             ['label' => 'Importar extrato', 'route' => 'imports.index', 'icon' => 'M12 4v12m0 0l-4-4m4 4l4-4M4 20h16'],
             ['label' => 'Conexões', 'route' => 'banking.index', 'icon' => 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1'],

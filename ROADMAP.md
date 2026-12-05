@@ -12,7 +12,7 @@ Cada item é entregue com testes, CI verde e critérios de aceite definidos ante
 - [x] 8. Recorrências (contas fixas) geradas por agendamento idempotente
 - [x] 9. Conector de agregação bancária (contrato, driver fake, webhook assinado com HMAC, sincronização em fila)
 - [x] 10. Painel: fluxo de caixa, gastos por categoria e evolução do saldo
-- [ ] 11. Metas de economia
+- [x] 11. Metas de economia
 - [ ] 12. Compartilhamento familiar com papéis
 - [ ] 13. API REST v1 (Sanctum) documentada em OpenAPI
 - [ ] 14. Docker Compose e README final

@@ -76,6 +76,14 @@ class User extends Authenticatable
     }
 
     /**
+     * @return HasMany<SavingsGoal, $this>
+     */
+    public function savingsGoals(): HasMany
+    {
+        return $this->hasMany(SavingsGoal::class);
+    }
+
+    /**
      * @return HasMany<ImportBatch, $this>
      */
     public function importBatches(): HasMany

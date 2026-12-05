@@ -18,6 +18,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Orçamentos mensais** por categoria (o da categoria inclui as subcategorias): planejado × gasto com barra de progresso, cópia do mês anterior e aviso no app e por e-mail ao chegar a 80% e ao passar de 100% — uma vez por limite.
 - **Recorrências** (aluguel, salário, assinaturas) semanais, mensais ou anuais, com fim opcional: viram lançamentos pendentes 30 dias antes, por um comando agendado diário; dia 31 cai no último dia dos meses curtos e editar refaz só os pendentes daqui para frente.
 - **Conexões bancárias** por agregador (padrão Open Finance): conectar, escolher qual conta sua recebe cada conta do banco e sincronizar sob demanda ou quando o banco avisa por webhook. Os lançamentos entram pelo mesmo importador dos extratos — sem duplicar e já categorizados pelas regras. Vem com um Banco Demonstração que gera movimentos fictícios para testar o fluxo inteiro sem rede.
+- **Metas de economia** com valor, prazo e quanto guardar por mês para chegar lá (o que falta dividido pelos meses restantes, arredondado para cima). A meta pode seguir o saldo de uma conta — cada transferência para a poupança já conta — ou receber aportes e retiradas registrados à mão.
 
 ## Stack
 

@@ -68,6 +68,14 @@ class User extends Authenticatable
     }
 
     /**
+     * @return HasMany<BankConnection, $this>
+     */
+    public function bankConnections(): HasMany
+    {
+        return $this->hasMany(BankConnection::class);
+    }
+
+    /**
      * @return HasMany<ImportBatch, $this>
      */
     public function importBatches(): HasMany

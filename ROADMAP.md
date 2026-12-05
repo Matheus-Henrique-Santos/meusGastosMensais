@@ -13,6 +13,6 @@ Cada item é entregue com testes, CI verde e critérios de aceite definidos ante
 - [x] 9. Conector de agregação bancária (contrato, driver fake, webhook assinado com HMAC, sincronização em fila)
 - [x] 10. Painel: fluxo de caixa, gastos por categoria e evolução do saldo
 - [x] 11. Metas de economia
-- [ ] 12. Compartilhamento familiar com papéis
+- [x] 12. Compartilhamento familiar com papéis
 - [ ] 13. API REST v1 (Sanctum) documentada em OpenAPI
 - [ ] 14. Docker Compose e README final

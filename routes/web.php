@@ -3,6 +3,7 @@
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\InvitationController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/painel');
@@ -32,4 +33,11 @@ Route::middleware('auth')->group(function () {
     Route::view('/recorrencias', 'recurring.index')->name('recurring.index');
     Route::view('/metas', 'goals.index')->name('goals.index');
     Route::view('/cartoes/{account}', 'cards.show')->whereNumber('account')->name('cards.show');
+    Route::view('/familia', 'households.index')->name('households.index');
+    Route::view('/familia/contas/{account}', 'households.account')->whereNumber('account')->name('households.account');
+
+    Route::get('/convites/{token}', [InvitationController::class, 'show'])->name('invitations.show');
+    Route::post('/convites/{token}', [InvitationController::class, 'accept'])
+        ->middleware('throttle:10,1')
+        ->name('invitations.accept');
 });

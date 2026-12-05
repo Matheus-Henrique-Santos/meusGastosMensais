@@ -11,6 +11,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Contas** (corrente, poupança, carteira, cartão) com saldo inicial, saldo atual calculado e arquivamento.
 - **Categorias** de receita e despesa com subcategorias; um conjunto padrão é criado no cadastro.
 - **Lançamentos** do mês com navegação entre meses, filtros (conta, categoria com subcategorias, tipo, situação) e totais de receitas, despesas e resultado. Transferências entre contas são gravadas como um par e não contam como receita nem despesa.
+- **Importação de extratos** OFX (SGML e XML, em UTF-8 ou Windows-1252) e CSV com escolha das colunas, prévia com os repetidos marcados e confirmação antes de gravar.
 
 ## Stack
 
@@ -27,6 +28,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Um único ponto de escrita.** `App\Finance\Ledger` grava os lançamentos: sinal do valor (entra positivo, sai negativo), categoria do tipo certo, contas do próprio usuário e as duas pontas da transferência numa transação de banco — se uma falha, nenhuma é gravada.
 - **Dinheiro em centavos inteiros.** Nenhum valor monetário passa por `float`; formatação e parsing no padrão brasileiro ficam num value object.
 - **Saldo derivado, não armazenado.** O saldo de uma conta é o saldo inicial mais os lançamentos pagos, somados numa única consulta agregada para todas as contas; não existe saldo "desencontrado" para corrigir. Lançamentos pendentes aparecem no mês, mas não mexem no saldo.
+- **Importar duas vezes não duplica.** Cada linha do extrato ganha uma chave de importação — o FITID do banco ou, sem ele, um hash de data, valor, descrição normalizada e quantas vezes essa combinação já apareceu no arquivo — única por conta no banco de dados. Reimportar o mesmo arquivo ou um período sobreposto ignora o que já existe (inclusive em duas importações simultâneas), e duas compras idênticas no mesmo dia continuam sendo duas.
 - **Dados por usuário, sempre.** Todo registro pertence a um usuário e é acessado via Policy; tentar abrir o dado de outra pessoa responde 404.
 - **Datas no fuso de quem usa.** Lançamentos são datas de calendário no Brasil; "hoje" e "este mês" seguem `America/Sao_Paulo`.
 - **Eloquent estrito fora de produção.** Lazy loading, atributos inexistentes e campos descartados em silêncio quebram o teste em vez de virarem bug em produção.

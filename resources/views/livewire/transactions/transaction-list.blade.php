@@ -1,6 +1,7 @@
 <div>
     <x-page-header title="Lançamentos" description="Receitas, despesas e transferências do mês.">
         <x-slot:actions>
+            <x-button variant="secondary" :href="route('imports.index')">Importar extrato</x-button>
             <x-button wire:click="create">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-4" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg>
                 Novo lançamento

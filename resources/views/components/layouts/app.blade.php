@@ -15,6 +15,7 @@
         $navigation = [
             ['label' => 'Visão geral', 'route' => 'dashboard', 'icon' => 'M3 12l9-9 9 9M5 10v10h4v-6h6v6h4V10'],
             ['label' => 'Lançamentos', 'route' => 'transactions.index', 'icon' => 'M7 7h11l-3-3m3 13H6l3 3'],
+            ['label' => 'Importar extrato', 'route' => 'imports.index', 'icon' => 'M12 4v12m0 0l-4-4m4 4l4-4M4 20h16'],
             ['label' => 'Contas', 'route' => 'accounts.index', 'icon' => 'M3 10l9-6 9 6M5 10v8m4-8v8m6-8v8m4-8v8M3 20h18'],
             ['label' => 'Categorias', 'route' => 'categories.index', 'icon' => 'M4 6h7v7H4V6zm9 0h7v7h-7V6zM4 15h7v5H4v-5zm9 0h7v5h-7v-5z'],
         ];

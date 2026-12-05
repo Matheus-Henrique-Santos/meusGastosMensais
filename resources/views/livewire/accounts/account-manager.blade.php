@@ -51,11 +51,18 @@
                             'text-expense-600' => $balance->isNegative(),
                             'text-ink-900' => ! $balance->isNegative(),
                         ]) data-balance="{{ $account->id }}">{{ $balance->format() }}</p>
-                        <p class="mt-1 text-xs text-ink-500">Saldo inicial {{ $account->opening_balance->format() }}</p>
+                        @if ($account->credit_limit !== null)
+                            <p class="mt-1 text-xs text-ink-500" data-available="{{ $account->id }}">Limite disponível {{ $account->credit_limit->add($balance)->format() }} de {{ $account->credit_limit->format() }}</p>
+                        @else
+                            <p class="mt-1 text-xs text-ink-500">Saldo inicial {{ $account->opening_balance->format() }}</p>
+                        @endif
                     </div>
 
                     <div class="mt-5 flex flex-wrap gap-1 border-t border-ink-100 pt-4">
                         <x-button variant="ghost" :href="route('transactions.index', ['conta' => $account->id])">Lançamentos</x-button>
+                        @if ($account->billingCycle())
+                            <x-button variant="ghost" :href="route('cards.show', $account)">Faturas</x-button>
+                        @endif
                         <x-button variant="ghost" wire:click="edit({{ $account->id }})">Editar</x-button>
                         @if ($account->isArchived())
                             <x-button variant="ghost" wire:click="restore({{ $account->id }})">Reativar</x-button>
@@ -83,7 +90,7 @@
 
                 <div>
                     <label for="account-type" class="field-label">Tipo</label>
-                    <select id="account-type" wire:model="form.type" class="field-input" @error('form.type') aria-invalid="true" @enderror>
+                    <select id="account-type" wire:model.live="form.type" class="field-input" @error('form.type') aria-invalid="true" @enderror>
                         @foreach ($types as $value => $label)
                             <option value="{{ $value }}">{{ $label }}</option>
                         @endforeach
@@ -101,6 +108,27 @@
                     <p class="mt-1.5 text-xs text-ink-500">Quanto havia na conta antes do primeiro lançamento. Use "-" para saldo negativo.</p>
                     @error('form.openingBalance') <p class="field-error">{{ $message }}</p> @enderror
                 </div>
+
+                @if ($form->type === 'credit_card')
+                    <div class="grid gap-4 rounded-2xl bg-brand-50/60 p-4 sm:grid-cols-3">
+                        <div>
+                            <label for="account-closing-day" class="field-label">Fecha no dia</label>
+                            <input id="account-closing-day" type="number" min="1" max="31" wire:model="form.closingDay" class="field-input tabular-nums" @error('form.closingDay') aria-invalid="true" @enderror>
+                            @error('form.closingDay') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="account-due-day" class="field-label">Vence no dia</label>
+                            <input id="account-due-day" type="number" min="1" max="31" wire:model="form.dueDay" class="field-input tabular-nums" @error('form.dueDay') aria-invalid="true" @enderror>
+                            @error('form.dueDay') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="account-credit-limit" class="field-label">Limite</label>
+                            <input id="account-credit-limit" type="text" inputmode="decimal" wire:model="form.creditLimit" class="field-input tabular-nums" placeholder="0,00" @error('form.creditLimit') aria-invalid="true" @enderror>
+                            @error('form.creditLimit') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
+                        <p class="text-xs text-ink-600 sm:col-span-3">Compras a partir do dia do fechamento entram na fatura seguinte.</p>
+                    </div>
+                @endif
 
                 <div class="flex justify-end gap-2 pt-2">
                     <x-button variant="secondary" wire:click="closeModal">Cancelar</x-button>

@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Livewire\Cards;
+
+use App\Enums\TransactionType;
+use App\Finance\AccountBalances;
+use App\Finance\Entry;
+use App\Finance\InvalidEntry;
+use App\Finance\InvoiceSummary;
+use App\Finance\Ledger;
+use App\Livewire\Concerns\ShowsFeedback;
+use App\Models\Account;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Rules\ValidMoney;
+use App\Support\Money;
+use Carbon\CarbonImmutable;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+
+/**
+ * A credit card: limit, its invoices month by month with what is on each one, and
+ * paying an invoice from another account.
+ */
+class CardInvoices extends Component
+{
+    use ShowsFeedback;
+
+    #[Locked]
+    public int $accountId;
+
+    #[Url(as: 'fatura')]
+    public string $month = '';
+
+    public bool $showPayment = false;
+
+    public string $payFrom = '';
+
+    public string $payAmount = '';
+
+    public string $payOn = '';
+
+    public function mount(int $accountId): void
+    {
+        $this->accountId = $accountId;
+        $cycle = $this->account()->billingCycle();
+
+        if ($cycle === null) {
+            abort(404);
+        }
+
+        if ($this->month === '') {
+            $this->month = $cycle->invoiceMonthFor(CarbonImmutable::today())->format('Y-m');
+        }
+    }
+
+    public function select(string $month): void
+    {
+        $this->month = $month;
+    }
+
+    public function openPayment(): void
+    {
+        $summary = $this->selected($this->summaries());
+        abort_if($summary === null, 404);
+
+        $this->resetErrorBag();
+        $this->payFrom = '';
+        $this->payAmount = $summary->remaining()->toInput();
+        $this->payOn = CarbonImmutable::today()->toDateString();
+        $this->showPayment = true;
+    }
+
+    public function pay(Ledger $ledger): void
+    {
+        $summary = $this->selected($this->summaries());
+        abort_if($summary === null, 404);
+
+        $this->validate([
+            'payFrom' => ['required', 'integer'],
+            'payAmount' => ['required', new ValidMoney],
+            'payOn' => ['required', 'date_format:Y-m-d'],
+        ], [
+            'payFrom.*' => 'Escolha de qual conta sai o pagamento.',
+            'payAmount.required' => 'Informe o valor.',
+            'payOn.*' => 'Informe uma data válida.',
+        ]);
+
+        try {
+            $ledger->payInvoice($this->user(), $summary->invoice, new Entry(
+                type: TransactionType::Transfer,
+                amount: Money::parse($this->payAmount),
+                occurredOn: CarbonImmutable::createFromFormat('!Y-m-d', $this->payOn) ?: CarbonImmutable::today(),
+                description: 'Pagamento da fatura '.$summary->invoice->reference_month->format('m/Y'),
+                accountId: (int) $this->payFrom,
+            ));
+        } catch (InvalidEntry $e) {
+            $this->addError($e->field === 'amount' ? 'payAmount' : 'payFrom', $e->getMessage());
+
+            return;
+        }
+
+        $this->showPayment = false;
+        $this->say('Pagamento de '.Money::parse($this->payAmount)->format().' registrado.');
+    }
+
+    public function closeModal(): void
+    {
+        $this->showPayment = false;
+    }
+
+    public function render(): View
+    {
+        $account = $this->account();
+        $summaries = $this->summaries();
+        $selected = $this->selected($summaries);
+        $balance = app(AccountBalances::class)->for($this->user())[$account->id];
+
+        return view('livewire.cards.card-invoices', [
+            'account' => $account,
+            'summaries' => $summaries,
+            'selected' => $selected,
+            'items' => $selected === null ? collect() : Transaction::query()
+                ->where('invoice_id', $selected->invoice->id)
+                ->with(['category:id,name'])
+                ->orderBy('occurred_on')
+                ->orderBy('id')
+                ->get(),
+            'limit' => $account->credit_limit ?? Money::zero(),
+            'used' => $balance->negate(),
+            'available' => ($account->credit_limit ?? Money::zero())->add($balance),
+            'sources' => $this->user()->accounts()->whereNull('archived_at')->whereKeyNot($account->id)->orderBy('name')->get(['id', 'name']),
+        ]);
+    }
+
+    /**
+     * @return list<InvoiceSummary>
+     */
+    private function summaries(): array
+    {
+        return InvoiceSummary::forCard($this->account());
+    }
+
+    /**
+     * @param  list<InvoiceSummary>  $summaries
+     */
+    private function selected(array $summaries): ?InvoiceSummary
+    {
+        foreach ($summaries as $summary) {
+            if ($summary->invoice->reference_month->format('Y-m') === $this->month) {
+                return $summary;
+            }
+        }
+
+        return null;
+    }
+
+    private function account(): Account
+    {
+        $account = Account::query()->findOrFail($this->accountId);
+        Gate::authorize('view', $account);
+
+        return $account;
+    }
+
+    private function user(): User
+    {
+        $user = Auth::user();
+        abort_unless($user instanceof User, 401);
+
+        return $user;
+    }
+}

@@ -25,15 +25,15 @@ class SyncBankConnection implements ShouldBeUnique, ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
-    public function __construct(public BankConnection $connection) {}
+    public function __construct(public BankConnection $bankConnection) {}
 
     public function uniqueId(): string
     {
-        return (string) $this->connection->id;
+        return (string) $this->bankConnection->id;
     }
 
     public function handle(BankSync $sync): void
     {
-        $sync->sync($this->connection);
+        $sync->sync($this->bankConnection);
     }
 }

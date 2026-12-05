@@ -58,6 +58,6 @@ class BankingManager
     {
         $providers = config('banking.providers');
 
-        return is_array($providers) ? array_values(array_map('strval', array_keys($providers))) : [];
+        return is_array($providers) ? array_map('strval', array_keys($providers)) : [];
     }
 }

@@ -35,7 +35,7 @@ it('queues a sync for a correctly signed notification', function () {
         ->assertStatus(202)
         ->assertJson(['status' => 'accepted']);
 
-    Queue::assertPushed(SyncBankConnection::class, fn (SyncBankConnection $job) => $job->connection->is($this->connection));
+    Queue::assertPushed(SyncBankConnection::class, fn (SyncBankConnection $job) => $job->bankConnection->is($this->connection));
 });
 
 it('refuses a wrong signature without queuing anything', function () {

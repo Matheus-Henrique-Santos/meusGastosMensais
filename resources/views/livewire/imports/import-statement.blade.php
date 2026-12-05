@@ -133,6 +133,8 @@
                             <span class="min-w-0 flex-1 truncate text-ink-800">{{ $row['description'] }}</span>
                             @if ($row['duplicate'])
                                 <span class="shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600">Já importado</span>
+                            @elseif ($row['category'])
+                                <span class="hidden shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:inline" title="Categoria definida por uma regra">{{ $row['category'] }}</span>
                             @endif
                             <span @class(['w-28 shrink-0 text-right font-semibold tabular-nums', 'text-expense-600' => $row['amount'] < 0, 'text-income-600' => $row['amount'] >= 0])>
                                 {{ \App\Support\Money::fromCents($row['amount'])->format() }}

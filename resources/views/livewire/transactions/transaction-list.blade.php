@@ -149,6 +149,9 @@
 
                                 <div class="flex shrink-0 flex-col gap-1 sm:flex-row">
                                     <button type="button" wire:click="edit({{ $transaction->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                                    @unless ($transaction->isTransfer())
+                                        <a href="{{ route('rules.index', ['lancamento' => $transaction->id]) }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50" title="Criar uma regra a partir deste lançamento">Regra</a>
+                                    @endunless
                                     <button type="button" wire:click="delete({{ $transaction->id }})"
                                             wire:confirm="{{ $transaction->isTransfer() ? 'Excluir esta transferência? As duas pontas serão removidas.' : 'Excluir este lançamento?' }}"
                                             class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>

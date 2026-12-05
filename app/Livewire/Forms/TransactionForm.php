@@ -1,0 +1,129 @@
+<?php
+
+namespace App\Livewire\Forms;
+
+use App\Enums\TransactionType;
+use App\Finance\Entry;
+use App\Finance\InvalidEntry;
+use App\Finance\Ledger;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Rules\ValidMoney;
+use App\Support\Money;
+use Carbon\CarbonImmutable;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Livewire\Form;
+
+/**
+ * Input checks only (formats, required fields). Ownership, category kind and the
+ * transfer pair are the Ledger's rules; its errors come back next to the right field.
+ */
+class TransactionForm extends Form
+{
+    public ?Transaction $transaction = null;
+
+    public string $type = 'expense';
+
+    public string $description = '';
+
+    public string $amount = '';
+
+    public string $occurredOn = '';
+
+    public string $accountId = '';
+
+    public string $toAccountId = '';
+
+    public string $categoryId = '';
+
+    public bool $paid = true;
+
+    public function blank(?int $accountId = null): void
+    {
+        $this->resetErrorBag();
+        $this->reset();
+        $this->occurredOn = CarbonImmutable::today()->toDateString();
+        $this->accountId = (string) $accountId;
+    }
+
+    public function edit(Transaction $transaction, Ledger $ledger): void
+    {
+        $this->resetErrorBag();
+
+        if ($transaction->isTransfer()) {
+            [$out, $in] = $ledger->legs($transaction);
+            $transaction = $out;
+            $this->toAccountId = (string) $in->account_id;
+        } else {
+            $this->toAccountId = '';
+        }
+
+        $this->transaction = $transaction;
+        $this->type = $transaction->type->value;
+        $this->description = $transaction->description;
+        $this->amount = Money::fromCents(abs($transaction->amount->cents))->toInput();
+        $this->occurredOn = $transaction->occurred_on->toDateString();
+        $this->accountId = (string) $transaction->account_id;
+        $this->categoryId = (string) $transaction->category_id;
+        $this->paid = $transaction->paid;
+    }
+
+    public function persist(User $user, Ledger $ledger): Transaction
+    {
+        $this->description = trim($this->description);
+
+        $this->validate();
+
+        $type = TransactionType::from($this->type);
+
+        try {
+            return $ledger->save($user, new Entry(
+                type: $type,
+                amount: Money::parse($this->amount),
+                occurredOn: CarbonImmutable::createFromFormat('!Y-m-d', $this->occurredOn) ?: CarbonImmutable::today(),
+                description: $this->description,
+                accountId: (int) $this->accountId,
+                categoryId: $type !== TransactionType::Transfer && $this->categoryId !== '' ? (int) $this->categoryId : null,
+                paid: $this->paid,
+                toAccountId: $type === TransactionType::Transfer && $this->toAccountId !== '' ? (int) $this->toAccountId : null,
+            ), $this->transaction);
+        } catch (InvalidEntry $e) {
+            throw ValidationException::withMessages(["form.{$e->field}" => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function rules(): array
+    {
+        return [
+            'type' => ['required', Rule::enum(TransactionType::class)],
+            'description' => ['required', 'string', 'max:140'],
+            'amount' => ['required', new ValidMoney],
+            'occurredOn' => ['required', 'date_format:Y-m-d', 'after_or_equal:1970-01-01', 'before_or_equal:2100-12-31'],
+            'accountId' => ['required', 'integer'],
+            'toAccountId' => [Rule::requiredIf($this->type === TransactionType::Transfer->value), 'nullable', 'integer'],
+            'categoryId' => ['nullable', 'integer'],
+            'paid' => ['boolean'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function messages(): array
+    {
+        return [
+            'type.*' => 'Escolha o tipo do lançamento.',
+            'description.required' => 'Descreva o lançamento.',
+            'description.max' => 'Use no máximo 140 caracteres.',
+            'amount.required' => 'Informe o valor.',
+            'occurredOn.*' => 'Informe uma data válida.',
+            'accountId.*' => 'Escolha a conta.',
+            'toAccountId.*' => 'Escolha a conta de destino.',
+            'categoryId.*' => 'Escolha uma categoria válida.',
+        ];
+    }
+}

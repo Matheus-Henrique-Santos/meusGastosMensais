@@ -137,7 +137,10 @@ class ImportStatement extends Component
 
             return;
         } catch (InvalidEntry $e) {
-            $this->addError('accountId', $e->getMessage());
+            // An amount problem comes from a line of the file, not from the chosen account.
+            $e->field === 'amount'
+                ? $this->addError('file', 'Uma linha do arquivo foi recusada: '.$e->getMessage())
+                : $this->addError('accountId', $e->getMessage());
 
             return;
         }

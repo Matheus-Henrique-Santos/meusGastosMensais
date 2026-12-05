@@ -3,6 +3,7 @@
 namespace App\Banking;
 
 use App\Enums\ConnectionStatus;
+use App\Finance\InvalidEntry;
 use App\Import\StatementImporter;
 use App\Import\StatementLine;
 use App\Models\BankAccountLink;
@@ -43,8 +44,11 @@ class BankSync
 
         $links = $connection->links()->whereNotNull('account_id')->with('account')->orderBy('id')->get();
 
+        $current = '';
+
         try {
             foreach ($links as $link) {
+                $current = $link->name;
                 $account = $link->account;
 
                 if ($account === null || $account->isArchived() || $account->user_id !== $connection->user_id) {
@@ -65,18 +69,27 @@ class BankSync
                 $link->forceFill(['synced_through' => $today])->save();
             }
         } catch (ProviderUnavailable $e) {
-            $connection->forceFill([
-                'status' => ConnectionStatus::Failing,
-                'last_error' => mb_substr($e->getMessage(), 0, 255),
-            ])->save();
-
-            return $written;
+            return $this->fail($connection, $e->getMessage(), $written);
+        } catch (InvalidEntry $e) {
+            // A movement the ledger refuses (over the per-entry cap, say) would fail the job
+            // on every retry; the account's batch was rolled back, so flag it for a person.
+            return $this->fail($connection, 'Uma movimentação de "'.$current.'" foi recusada: '.$e->getMessage(), $written);
         }
 
         $connection->forceFill([
             'status' => ConnectionStatus::Active,
             'last_error' => null,
             'last_synced_at' => now(),
+        ])->save();
+
+        return $written;
+    }
+
+    private function fail(BankConnection $connection, string $error, int $written): int
+    {
+        $connection->forceFill([
+            'status' => ConnectionStatus::Failing,
+            'last_error' => mb_substr($error, 0, 255),
         ])->save();
 
         return $written;

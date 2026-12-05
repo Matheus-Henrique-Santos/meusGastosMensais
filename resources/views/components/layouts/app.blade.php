@@ -14,6 +14,8 @@
     @php
         $navigation = [
             ['label' => 'Visão geral', 'route' => 'dashboard', 'icon' => 'M3 12l9-9 9 9M5 10v10h4v-6h6v6h4V10'],
+            ['label' => 'Contas', 'route' => 'accounts.index', 'icon' => 'M3 10l9-6 9 6M5 10v8m4-8v8m6-8v8m4-8v8M3 20h18'],
+            ['label' => 'Categorias', 'route' => 'categories.index', 'icon' => 'M4 6h7v7H4V6zm9 0h7v7h-7V6zM4 15h7v5H4v-5zm9 0h7v5h-7v-5z'],
         ];
     @endphp
 
@@ -57,13 +59,20 @@
                     <x-button type="submit" variant="ghost">Sair</x-button>
                 </form>
             </header>
+            <nav class="flex gap-1 overflow-x-auto border-b border-ink-200/70 bg-white px-4 py-2 lg:hidden" aria-label="Principal (celular)">
+                @foreach ($navigation as $item)
+                    @php($active = request()->routeIs($item['route']))
+                    <a href="{{ route($item['route']) }}" @if ($active) aria-current="page" @endif
+                       @class([
+                           'shrink-0 rounded-xl px-3 py-1.5 text-sm font-medium',
+                           'bg-brand-50 text-brand-700' => $active,
+                           'text-ink-600' => ! $active,
+                       ])>{{ $item['label'] }}</a>
+                @endforeach
+            </nav>
 
             <main class="mx-auto max-w-6xl px-4 py-8 sm:px-8">
-                @if (session('status'))
-                    <div role="status" class="mb-6 rounded-xl border border-income-100 bg-income-50 px-4 py-3 text-sm font-medium text-income-700">
-                        {{ session('status') }}
-                    </div>
-                @endif
+                <x-flash />
 
                 {{ $slot }}
             </main>

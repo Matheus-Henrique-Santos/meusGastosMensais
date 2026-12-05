@@ -21,4 +21,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/sair', [SessionController::class, 'destroy'])->name('logout');
 
     Route::get('/painel', DashboardController::class)->name('dashboard');
+
+    Route::view('/contas', 'accounts.index')->name('accounts.index');
+    Route::view('/categorias', 'categories.index')->name('categories.index');
 });

@@ -5,7 +5,6 @@ namespace App\Casts;
 use App\Support\Money;
 use Illuminate\Contracts\Database\Eloquent\CastsAttributes;
 use Illuminate\Database\Eloquent\Model;
-use InvalidArgumentException;
 
 /**
  * Stores Money as an integer number of cents.
@@ -30,8 +29,8 @@ class AsMoney implements CastsAttributes
         return match (true) {
             $value === null => null,
             $value instanceof Money => $value->cents,
-            is_int($value) => Money::fromCents($value)->cents,
-            default => throw new InvalidArgumentException("[{$key}] expects Money or integer cents."),
+            // Plain integers go through the same range check as Money.
+            default => Money::fromCents($value)->cents,
         };
     }
 }

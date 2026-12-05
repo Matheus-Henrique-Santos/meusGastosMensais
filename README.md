@@ -8,6 +8,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 
 ## O que já funciona
 
+- **Visão geral** com saldo em contas (sem cartões), receitas, despesas e resultado do mês, fluxo de caixa dos últimos 6 meses, gastos por categoria (subcategorias somadas na principal, as maiores e "Outras"), evolução do saldo em 30 dias e o que vence nos próximos 7 dias — gráficos SVG gerados no servidor, com tabela equivalente para leitores de tela.
 - **Contas** (corrente, poupança, carteira, cartão) com saldo inicial, saldo atual calculado e arquivamento.
 - **Categorias** de receita e despesa com subcategorias; um conjunto padrão é criado no cadastro.
 - **Lançamentos** do mês com navegação entre meses, filtros (conta, categoria com subcategorias, tipo, situação) e totais de receitas, despesas e resultado. Transferências entre contas são gravadas como um par e não contam como receita nem despesa.
@@ -40,6 +41,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Agendamento idempotente.** Cada recorrência guarda até onde já gerou e a próxima execução começa depois disso — rodar duas vezes não duplica e um lançamento apagado não volta; um índice único (recorrência, data) segura duas execuções simultâneas. As datas são sempre calculadas a partir da primeira ocorrência, nunca da anterior, para o dia 31 não "escorregar" para o 28.
 - **Agregador atrás de um contrato.** `App\Banking\BankAggregator` só lê (contas e movimentos); quem grava é o importador de extratos, então o id do lançamento no provedor (prefixado pelo provedor) vira a chave de importação. Cada sincronização relê alguns dias antes da última para pegar o que o banco publica atrasado, e a chave única torna essa sobreposição — e webhooks repetidos — inofensiva. Falha do provedor marca a conexão "com erro" sem gravar nada.
 - **Webhook autenticado e barato.** O corpo bruto é assinado com HMAC-SHA256 junto do timestamp (`X-Timestamp`, `X-Signature`); assinatura errada, de outro corpo ou com mais de 5 minutos é recusada com 401, e provedor sem segredo configurado tem todos os webhooks recusados. Validado, o webhook só enfileira um job único por conexão e responde 202 — inclusive para conexões desconhecidas, para não revelar quais existem.
+- **Painel em número fixo de consultas.** Todos os números da visão geral saem de 8 consultas agregadas, com 10 ou 10 mil lançamentos (há teste contando as queries). A evolução do saldo é reconstruída de trás para frente a partir do saldo de hoje e das somas diárias, sem guardar histórico.
 - **Dados por usuário, sempre.** Todo registro pertence a um usuário e é acessado via Policy; tentar abrir o dado de outra pessoa responde 404.
 - **Datas no fuso de quem usa.** Lançamentos são datas de calendário no Brasil; "hoje" e "este mês" seguem `America/Sao_Paulo`.
 - **Eloquent estrito fora de produção.** Lazy loading, atributos inexistentes e campos descartados em silêncio quebram o teste em vez de virarem bug em produção.

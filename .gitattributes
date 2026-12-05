@@ -9,3 +9,6 @@
 /.github export-ignore
 CHANGELOG.md export-ignore
 .styleci.yml export-ignore
+
+# Bank statements are kept byte for byte (CRLF, Windows-1252) because that is what the parsers must handle.
+/tests/Fixtures/statements/** -text

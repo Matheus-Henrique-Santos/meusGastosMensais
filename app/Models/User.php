@@ -44,6 +44,14 @@ class User extends Authenticatable
     }
 
     /**
+     * @return HasMany<ImportBatch, $this>
+     */
+    public function importBatches(): HasMany
+    {
+        return $this->hasMany(ImportBatch::class);
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array

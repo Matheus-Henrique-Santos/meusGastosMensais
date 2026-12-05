@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Import;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
+
+/**
+ * Small helpers shared by the parsers: bank files arrive in Windows-1252 as often as
+ * in UTF-8, and dates come in a handful of shapes.
+ */
+final class Text
+{
+    public static function toUtf8(string $content): string
+    {
+        $content = preg_replace('/^\xEF\xBB\xBF/', '', $content) ?? $content;
+
+        return mb_check_encoding($content, 'UTF-8') ? $content : mb_convert_encoding($content, 'UTF-8', 'Windows-1252');
+    }
+
+    /**
+     * "31/12/2026", "31/12/26", "31-12-2026", "2026-12-31" or OFX's "20261231[hhmmss...]".
+     */
+    public static function date(string $value): ?CarbonImmutable
+    {
+        $value = trim($value);
+
+        $parts = null;
+
+        if (preg_match('/^(\d{2})[\/\-.](\d{2})[\/\-.](\d{4})$/', $value, $m) === 1) {
+            $parts = [(int) $m[3], (int) $m[2], (int) $m[1]];
+        } elseif (preg_match('/^(\d{2})\/(\d{2})\/(\d{2})$/', $value, $m) === 1) {
+            $parts = [2000 + (int) $m[3], (int) $m[2], (int) $m[1]];
+        } elseif (preg_match('/^(\d{4})-?(\d{2})-?(\d{2})(?:[T ]|\d|\[|$)/', $value, $m) === 1) {
+            $parts = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        }
+
+        if ($parts === null || ! checkdate($parts[1], $parts[2], $parts[0])) {
+            return null;
+        }
+
+        return CarbonImmutable::create($parts[0], $parts[1], $parts[2]);
+    }
+
+    /**
+     * What the description is compared by: case, accents and spacing do not matter.
+     */
+    public static function normalize(string $description): string
+    {
+        return trim((string) preg_replace('/\s+/', ' ', mb_strtolower(Str::ascii($description))));
+    }
+
+    public static function description(?string $value): string
+    {
+        $value = trim((string) preg_replace('/\s+/u', ' ', (string) $value));
+
+        return $value === '' ? 'Sem descrição' : mb_substr($value, 0, 140);
+    }
+}

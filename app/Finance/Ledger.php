@@ -10,6 +10,7 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\CreditCardInvoice;
 use App\Models\ImportBatch;
+use App\Models\RecurringTransaction;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
@@ -123,6 +124,43 @@ class Ledger
         }
 
         return $written;
+    }
+
+    /**
+     * Writes the occurrences of a recurring entry as pending transactions. The unique
+     * index on (recurring_id, occurred_on) makes it safe to run twice for the same dates.
+     * Returns how many were written.
+     *
+     * @param  list<CarbonImmutable>  $dates
+     */
+    public function recur(RecurringTransaction $recurring, Account $account, array $dates): int
+    {
+        if ($account->id !== $recurring->account_id || $account->isArchived()) {
+            throw InvalidEntry::archivedAccount();
+        }
+
+        $cycle = $account->billingCycle();
+        $now = now();
+        $rows = [];
+
+        foreach ($dates as $date) {
+            $rows[] = [
+                'user_id' => $recurring->user_id,
+                'account_id' => $account->id,
+                'category_id' => $recurring->category_id,
+                'type' => $recurring->type->value,
+                'amount' => $recurring->type === TransactionType::Expense ? -$recurring->amount->cents : $recurring->amount->cents,
+                'occurred_on' => $date->toDateString(),
+                'description' => $recurring->description,
+                'paid' => false,
+                'recurring_id' => $recurring->id,
+                'invoice_id' => $cycle === null ? null : $this->invoice($account, $cycle, $cycle->invoiceMonthFor($date))->id,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        return $rows === [] ? 0 : Transaction::query()->insertOrIgnore($rows);
     }
 
     /**
@@ -319,7 +357,14 @@ class Ledger
             'occurred_on' => $entry->occurredOn,
             'description' => $entry->description,
             'paid' => $entry->paid,
-        ])->save();
+        ]);
+
+        // Moved to another date, an occurrence is no longer the one its recurrence owns.
+        if ($transaction->recurring_id !== null && $transaction->isDirty('occurred_on')) {
+            $transaction->recurring_id = null;
+        }
+
+        $transaction->save();
 
         return $transaction;
     }

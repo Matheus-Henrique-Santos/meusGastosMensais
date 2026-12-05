@@ -60,6 +60,14 @@ class User extends Authenticatable
     }
 
     /**
+     * @return HasMany<RecurringTransaction, $this>
+     */
+    public function recurringTransactions(): HasMany
+    {
+        return $this->hasMany(RecurringTransaction::class);
+    }
+
+    /**
      * @return HasMany<ImportBatch, $this>
      */
     public function importBatches(): HasMany

@@ -29,6 +29,14 @@ return [
     'env' => env('APP_ENV', 'production'),
 
     /*
+    | Creates the development login (user "Matheus", password "123") when the
+    | database is seeded. Always on in the "local" environment, opt-in elsewhere
+    | through DEV_SEED_USER, and never in production.
+    */
+
+    'dev_seed_user' => (bool) env('DEV_SEED_USER', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Debug Mode
     |--------------------------------------------------------------------------

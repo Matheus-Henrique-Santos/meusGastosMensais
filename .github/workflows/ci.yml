@@ -128,7 +128,7 @@ jobs:
         run: |
           curl -fsS http://localhost:8000/up > /dev/null
           curl -fsS http://localhost:8000/entrar > login.html
-          grep -q 'name="email"' login.html
+          grep -q 'name="login"' login.html
           asset=$(grep -o '/build/assets/app-[^"]*\.css' login.html | head -n 1)
           test -n "$asset"
           curl -fsS "http://localhost:8000$asset" > /dev/null
@@ -151,3 +151,4 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color
+

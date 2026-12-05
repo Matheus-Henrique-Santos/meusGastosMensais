@@ -8,7 +8,7 @@
     <form method="POST" action="{{ route('login.store') }}" class="mt-8 space-y-5" novalidate>
         @csrf
 
-        <x-input name="email" type="email" label="E-mail" autocomplete="email" autofocus required />
+        <x-input name="login" label="E-mail ou usuário" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required />
         <x-input name="password" type="password" label="Senha" autocomplete="current-password" required />
 
         <label class="flex items-center gap-2 text-sm text-ink-600">

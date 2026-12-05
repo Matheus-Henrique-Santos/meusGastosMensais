@@ -1,5 +1,6 @@
-# Local environment in one command:  docker compose up -d --build --wait
-#   app        http://localhost:8000   (demo: demo@meusgastos.test / password)
+# Local environment in one command:  ./dev.sh (WSL/Linux) or .\dev.ps1 (Windows),
+# or directly: docker compose up -d --build --wait
+#   app        http://localhost:8000   (login: Matheus / 123 or demo@meusgastos.test / password)
 #   mailpit    http://localhost:8025   (budget alerts and household invitations)
 #
 # The APP_KEY and webhook secret below are for this local stack only. Set your own

@@ -102,19 +102,31 @@ flowchart LR
 - **Eloquent estrito fora de produção.** Lazy loading, atributos inexistentes e campos descartados em silêncio quebram o teste em vez de virarem bug em produção.
 - **Autenticação própria e enxuta.** Cadastro e login com Form Requests, senha com letras e números (máx. 72 bytes, limite do bcrypt), sessão regenerada no login e invalidada no logout, bloqueio por e-mail + IP após 5 tentativas e limite de cadastros por visitante.
 
-## Como rodar
+## Rodar localmente
 
-### Com Docker (recomendado)
+Só precisa do Docker. Um comando sobe tudo (app, fila, agendador, PostgreSQL e Mailpit), aplica as migrations, cria os dados de exemplo e espera o app responder.
+
+**Windows** — Docker Desktop com o backend WSL2 ligado. No PowerShell, dentro da pasta do projeto:
+
+```powershell
+git clone https://github.com/Matheus-Henrique-Santos/meusGastosMensais.git meus-gastos
+cd meus-gastos
+powershell -ExecutionPolicy Bypass -File .\dev.ps1
+```
+
+**WSL / Linux** — Docker Desktop com a integração WSL ligada para a sua distribuição (ou Docker Engine):
 
 ```bash
 git clone https://github.com/Matheus-Henrique-Santos/meusGastosMensais.git meus-gastos
 cd meus-gastos
-docker compose up -d --build --wait
+./dev.sh
 ```
 
-- App em http://localhost:8000 — login `demo@meusgastos.test` / `password`, com contas e um mês de lançamentos.
+- App em http://localhost:8000 — entre com o usuário **`Matheus`** e a senha **`123`** (ou `demo@meusgastos.test` / `password`). Os dois logins já têm contas, um cartão e um mês de lançamentos.
+- O login de desenvolvimento só é criado com `APP_ENV=local` (ou `DEV_SEED_USER=true`) e nunca em produção; o cadastro continua exigindo senha forte.
 - E-mails (alertas de orçamento, convites da família) em http://localhost:8025 (Mailpit).
-- A mesma imagem roda o app (que aplica as migrations), a fila (`queue:work`) e o agendador (`schedule:work`, que gera as recorrências), escolhidos por `CONTAINER_ROLE`.
+- Parar: `docker compose down` (apagar o banco: `docker compose down -v`).
+- A mesma imagem roda o app (que aplica as migrations), a fila (`queue:work`) e o agendador (`schedule:work`, que gera as recorrências), escolhidos por `CONTAINER_ROLE`. Sem os scripts: `docker compose up -d --build --wait`.
 
 Para usar a API, crie um token em **Tokens de API** (ou pela linha de comando: `docker compose exec app php artisan api:token demo@meusgastos.test --ability=accounts:read --days=30`) e chame, por exemplo:
 
@@ -133,7 +145,7 @@ git clone https://github.com/Matheus-Henrique-Santos/meusGastosMensais.git meus-
 cd meus-gastos
 cp .env.example .env            # ajuste DB_* para o seu PostgreSQL
 composer setup                  # instala dependências, gera a chave, migra e compila o front-end
-php artisan db:seed             # opcional: login demo@meusgastos.test / password
+php artisan db:seed             # opcional: Matheus / 123 e demo@meusgastos.test / password
 composer dev                    # servidor + Vite em http://localhost:8000
 ```
 
@@ -148,6 +160,7 @@ composer lint:check   # Pint
 ```
 
 Os testes rodam contra PostgreSQL (o banco de `meus_gastos_test`, configurado no `phpunit.xml`), porque parte das regras mora no banco — CHECKs e índices únicos que seguram duplicidade e concorrência. No CI, o mesmo conjunto roda em PHP 8.3 e 8.4, e um job sobe a stack Docker e testa o app e a API de ponta a ponta.
+
 
 ## Licença
 

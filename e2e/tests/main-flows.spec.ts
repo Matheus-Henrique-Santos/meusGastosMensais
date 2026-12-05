@@ -1,0 +1,196 @@
+import { expect, test } from '@playwright/test';
+import { DEV_LOGIN, selectByText, shot, signIn } from './helpers';
+
+/**
+ * The main flows of Meus Gastos against the Docker stack, as the development user
+ * (Matheus / 123, seeded with the demo books). Runs in order: later steps use the
+ * account created by the first one.
+ */
+test.describe.configure({ mode: 'serial' });
+
+const ACCOUNT = `Conta E2E ${Date.now().toString().slice(-6)}`;
+const OFX = '../tests/Fixtures/statements/extrato-xml.ofx';
+
+test('the login page refuses a wrong password with a generic message', async ({ page }) => {
+    await page.goto('/entrar');
+    await shot(page, '01-login');
+
+    await page.getByLabel('E-mail ou usuário').fill(DEV_LOGIN.username);
+    await page.getByLabel('Senha').fill('errada');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+
+    await expect(page.getByText('Usuário, e-mail ou senha incorretos.')).toBeVisible();
+    await expect(page).toHaveURL(/\/entrar$/);
+    await shot(page, '02-login-error');
+});
+
+test('Matheus signs in by user name and sees the dashboard with the demo books', async ({ page }) => {
+    await signIn(page, 'matheus');
+
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByText('Salário').first()).toBeVisible();
+    await shot(page, '03-dashboard');
+});
+
+test('creates an account and records an expense, a transfer and an income', async ({ page }) => {
+    await signIn(page);
+
+    await page.goto('/contas');
+    await page.getByRole('button', { name: 'Nova conta' }).click();
+    const accountForm = page.getByRole('dialog');
+    await accountForm.getByLabel('Nome').fill(ACCOUNT);
+    await accountForm.getByLabel('Saldo inicial').fill('1.000,00');
+    await shot(page, '04-account-form');
+    await accountForm.getByRole('button', { name: 'Salvar' }).click();
+    await expect(accountForm).toBeHidden();
+
+    const card = page.locator('li', { hasText: ACCOUNT });
+    await expect(card).toContainText('R$ 1.000,00');
+
+    // Validation: an expense without amount is refused in the field.
+    await page.goto('/lancamentos');
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    let form = page.getByRole('dialog');
+    await form.getByText('Despesa', { exact: true }).click();
+    await form.getByLabel('Descrição').fill('Compra do mês (e2e)');
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(form.locator('#transaction-amount')).toHaveAttribute('aria-invalid', 'true');
+    await shot(page, '05-transaction-validation');
+
+    await form.getByLabel('Valor').fill('250,50');
+    await selectByText(form.getByLabel('Conta'), ACCOUNT);
+    await selectByText(form.getByLabel('Categoria'), 'Mercado');
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(form).toBeHidden();
+    await expect(page.getByText('Compra do mês (e2e)')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    form = page.getByRole('dialog');
+    await form.getByText('Transferência', { exact: true }).click();
+    await form.getByLabel('Descrição').fill('Guardar (e2e)');
+    await form.getByLabel('Valor').fill('100,00');
+    await selectByText(form.getByLabel('Sai de'), ACCOUNT);
+    await selectByText(form.getByLabel('Entra em'), 'Poupança');
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(form).toBeHidden();
+
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    form = page.getByRole('dialog');
+    await form.getByText('Receita', { exact: true }).click();
+    await form.getByLabel('Descrição').fill('Freela (e2e)');
+    await form.getByLabel('Valor').fill('49,50');
+    await selectByText(form.getByLabel('Conta'), ACCOUNT);
+    await selectByText(form.getByLabel('Categoria'), 'Freelance');
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(form).toBeHidden();
+    await shot(page, '06-transactions');
+
+    // 1.000,00 - 250,50 - 100,00 + 49,50
+    await page.goto('/contas');
+    await expect(page.locator('li', { hasText: ACCOUNT })).toContainText('R$ 699,00');
+    await shot(page, '07-accounts');
+});
+
+test('imports an OFX statement once and recognises it the second time', async ({ page }) => {
+    await signIn(page);
+
+    for (const round of [1, 2]) {
+        await page.goto('/importar');
+        await selectByText(page.getByLabel('Conta do extrato'), ACCOUNT);
+        await page.locator('#import-file').setInputFiles(OFX);
+        await page.getByRole('button', { name: 'Conferir lançamentos' }).click();
+        await expect(page.getByText('Confira antes de importar')).toBeVisible();
+
+        if (round === 1) {
+            await shot(page, '08-import-preview');
+            await page.getByRole('button', { name: 'Importar 2' }).click();
+            await expect(page.getByText('2 lançamentos importados')).toBeVisible();
+        } else {
+            await expect(page.getByText('Já importado')).toHaveCount(2);
+            await expect(page.getByRole('button', { name: 'Importar 0' })).toBeDisabled();
+            await shot(page, '09-import-duplicates');
+        }
+    }
+});
+
+test('sets a budget and shows how much of it was spent', async ({ page }) => {
+    await signIn(page);
+
+    await page.goto('/orcamentos');
+    const create = page.getByRole('button', { name: /Novo orçamento|Criar orçamento/ }).first();
+    await create.click();
+    const form = page.getByRole('dialog');
+    const category = form.getByLabel('Categoria de despesa');
+    // The demo books may already budget a category; pick one that is still free.
+    const free = category.locator('option:not([disabled]):not([value=""])').first();
+    await category.selectOption((await free.getAttribute('value')) ?? '');
+    await form.getByLabel(/Quanto pretende gastar/).fill('300,00');
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(form).toBeHidden();
+    await expect(page.getByText('R$ 300,00').first()).toBeVisible();
+    await shot(page, '10-budgets');
+});
+
+test('the main screens open without errors', async ({ page }) => {
+    await signIn(page);
+
+    for (const [path, name] of [
+        ['/categorias', '11-categories'],
+        ['/regras', '12-rules'],
+        ['/recorrencias', '13-recurring'],
+        ['/metas', '14-goals'],
+        ['/conexoes', '15-bank-connections'],
+        ['/familia', '16-household'],
+    ] as const) {
+        const response = await page.goto(path);
+        expect(response?.status(), path).toBe(200);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await shot(page, name);
+    }
+});
+
+test('creates an API token on screen and uses it against the API', async ({ page, request }) => {
+    await signIn(page);
+
+    await page.goto('/perfil/tokens');
+    await page.getByLabel('Nome', { exact: true }).fill('E2E');
+    await page.getByLabel(/Ler contas e saldos/).check();
+    await page.getByRole('button', { name: 'Criar token' }).click();
+
+    const secret = (await page.locator('[x-ref="secret"]').textContent())?.trim() ?? '';
+    expect(secret).toMatch(/^mg_/);
+    await shot(page, '17-api-token');
+
+    const anonymous = await request.get('/api/v1/accounts', { headers: { Accept: 'application/json' } });
+    expect(anonymous.status()).toBe(401);
+
+    const accounts = await request.get('/api/v1/accounts', {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${secret}` },
+    });
+    expect(accounts.status()).toBe(200);
+    const body = await accounts.json();
+    expect(body.data.map((account: { name: string }) => account.name)).toContain(ACCOUNT);
+
+    // The token was not given transactions:read.
+    const transactions = await request.get('/api/v1/transactions', {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${secret}` },
+    });
+    expect(transactions.status()).toBe(403);
+});
+
+test('works on a phone screen and signs out', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+
+    await signIn(page);
+    await shot(page, '18-mobile-dashboard');
+
+    await page.goto('/lancamentos');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
+    await shot(page, '19-mobile-transactions');
+
+    await page.getByRole('button', { name: 'Sair' }).first().click();
+    await expect(page).toHaveURL(/\/entrar$/);
+    await context.close();
+});

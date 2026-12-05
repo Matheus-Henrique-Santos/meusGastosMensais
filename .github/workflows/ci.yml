@@ -152,3 +152,52 @@ jobs:
         if: failure()
         run: docker compose logs --no-color
 
+  e2e:
+    name: End-to-end (Playwright on the Docker stack)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run the main flows
+        working-directory: e2e
+        run: npx playwright test
+
+      - name: Print the screenshots into the log (base64 tar)
+        if: always()
+        working-directory: e2e
+        run: |
+          if [ -d screenshots ]; then
+            echo "----- BEGIN E2E SCREENSHOTS -----"
+            tar -czf - screenshots | base64 -w 76
+            echo "----- END E2E SCREENSHOTS -----"
+          fi
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: |
+            e2e/screenshots
+            e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color

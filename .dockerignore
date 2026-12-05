@@ -16,3 +16,4 @@ storage/app/private/*
 bootstrap/cache/*.php
 .phpunit.cache
 compose.override.yaml
+e2e

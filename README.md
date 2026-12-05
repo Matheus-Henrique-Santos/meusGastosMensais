@@ -32,7 +32,7 @@ Os 14 itens do [ROADMAP](ROADMAP.md) foram entregues, cada um com critérios de 
 | Qualidade | Pest 4, Larastan (nível 6), Pint |
 | API | Laravel Sanctum (tokens pessoais com permissões), OpenAPI 3.1 |
 | Infra | Docker (Apache + PHP 8.4, opcache), Docker Compose com PostgreSQL e Mailpit |
-| CI | GitHub Actions: estilo, análise estática, testes em PHP 8.3 e 8.4 contra PostgreSQL, build do front-end e smoke test da stack Docker |
+| CI | GitHub Actions: estilo, análise estática, testes em PHP 8.3 e 8.4 contra PostgreSQL, build do front-end, smoke test da stack Docker e testes de ponta a ponta com Playwright |
 
 ## Arquitetura
 
@@ -161,6 +161,7 @@ composer lint:check   # Pint
 
 Os testes rodam contra PostgreSQL (o banco de `meus_gastos_test`, configurado no `phpunit.xml`), porque parte das regras mora no banco — CHECKs e índices únicos que seguram duplicidade e concorrência. No CI, o mesmo conjunto roda em PHP 8.3 e 8.4, e um job sobe a stack Docker e testa o app e a API de ponta a ponta.
 
+Os fluxos principais também rodam no navegador com Playwright (pasta `e2e/`) contra a stack Docker: login como Matheus, conta nova, despesa/transferência/receita com saldo conferido, importação OFX (2ª vez reconhece os repetidos), orçamento, token de API criado na tela e usado na API, e as telas no celular. Para rodar localmente com a stack no ar: `cd e2e && npm ci && npx playwright install chromium && npx playwright test`.
 
 ## Licença
 

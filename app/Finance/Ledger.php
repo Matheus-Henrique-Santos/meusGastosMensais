@@ -2,6 +2,7 @@
 
 namespace App\Finance;
 
+use App\Enums\CategoryKind;
 use App\Enums\TransactionType;
 use App\Import\StatementLine;
 use App\Models\Account;
@@ -45,8 +46,9 @@ class Ledger
      * skipping any whose import key the account already has. Returns how many were written.
      *
      * @param  array<string, StatementLine>  $lines  keyed by import key
+     * @param  array<string, int>  $categories  category id by import key (from the person's rules)
      */
-    public function import(User $user, Account $account, ImportBatch $batch, array $lines): int
+    public function import(User $user, Account $account, ImportBatch $batch, array $lines, array $categories = []): int
     {
         if ($account->user_id !== $user->id) {
             throw InvalidEntry::unknownAccount();
@@ -58,16 +60,24 @@ class Ledger
 
         $now = now();
         $rows = [];
+        $owned = $user->categories()->whereKey(array_unique($categories))->get(['id', 'kind'])->keyBy('id');
 
         foreach ($lines as $key => $line) {
             if ($line->amount->isZero()) {
                 continue;
             }
 
+            $category = $categories[$key] ?? null;
+            $kind = $line->amount->isNegative() ? CategoryKind::Expense : CategoryKind::Income;
+
+            if ($category !== null && $owned->get($category)?->kind !== $kind) {
+                throw InvalidEntry::unknownCategory();
+            }
+
             $rows[] = [
                 'user_id' => $user->id,
                 'account_id' => $account->id,
-                'category_id' => null,
+                'category_id' => $category,
                 'type' => ($line->amount->isNegative() ? TransactionType::Expense : TransactionType::Income)->value,
                 'amount' => $line->amount->cents,
                 'occurred_on' => $line->date->toDateString(),

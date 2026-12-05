@@ -2,6 +2,7 @@
 
 namespace App\Import;
 
+use App\Finance\Categorizer;
 use App\Finance\Ledger;
 use App\Models\Account;
 use App\Models\ImportBatch;
@@ -15,7 +16,8 @@ use Illuminate\Support\Facades\DB;
  * has one, otherwise a hash of date, amount, normalised description and how many
  * times that same combination already appeared in the file. Re-importing a file, or
  * an overlapping period, therefore skips what is already there, while two identical
- * purchases on the same day in one file are both kept.
+ * purchases on the same day in one file are both kept. New lines are categorised by
+ * the person's rules (see Categorizer).
  */
 class StatementImporter
 {
@@ -41,12 +43,16 @@ class StatementImporter
             ->pluck('import_key')
             ->all());
 
+        $categorizer = Categorizer::for($account->user_id);
         $rows = [];
         $seen = [];
 
         foreach ($lines as $index => $line) {
             $key = $keys[$index];
-            $rows[] = new PreviewRow($line, $key, isset($existing[$key]) || isset($seen[$key]) || $line->amount->isZero());
+            $duplicate = isset($existing[$key]) || isset($seen[$key]) || $line->amount->isZero();
+            $category = $duplicate ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
+
+            $rows[] = new PreviewRow($line, $key, $duplicate, $category);
             $seen[$key] = true;
         }
 
@@ -70,17 +76,18 @@ class StatementImporter
             $batch->account()->associate($account);
             $batch->save();
 
-            $new = [];
+            [$new, $categories] = [[], []];
 
             foreach ($rows as $row) {
                 if (! $row->duplicate) {
                     $new[$row->key] = $row->line;
+                    $categories[$row->key] = $row->categoryId;
                 }
             }
 
             // The unique index has the last word: a concurrent import of the same file
             // makes some inserts no-ops, and the counts below reflect that.
-            $imported = $this->ledger->import($user, $account, $batch, $new);
+            $imported = $this->ledger->import($user, $account, $batch, $new, array_filter($categories));
 
             $batch->forceFill(['imported_count' => $imported, 'skipped_count' => count($rows) - $imported])->save();
 

@@ -8,5 +8,6 @@ final readonly class PreviewRow
         public StatementLine $line,
         public string $key,
         public bool $duplicate,
+        public ?int $categoryId = null,
     ) {}
 }

@@ -36,6 +36,8 @@ Route::middleware('auth')->group(function () {
     Route::view('/familia', 'households.index')->name('households.index');
     Route::view('/familia/contas/{account}', 'households.account')->whereNumber('account')->name('households.account');
 
+    Route::view('/perfil/tokens', 'profile.tokens')->name('profile.tokens');
+
     Route::get('/convites/{token}', [InvitationController::class, 'show'])->name('invitations.show');
     Route::post('/convites/{token}', [InvitationController::class, 'accept'])
         ->middleware('throttle:10,1')

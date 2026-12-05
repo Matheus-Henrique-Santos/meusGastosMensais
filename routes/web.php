@@ -1,3 +1,24 @@
 <?php
 
-// Application routes are registered here; /up (health check) comes from bootstrap/app.php.
+use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\DashboardController;
+use Illuminate\Support\Facades\Route;
+
+Route::redirect('/', '/painel');
+
+Route::middleware('guest')->group(function () {
+    Route::get('/cadastro', [RegisteredUserController::class, 'create'])->name('register');
+    Route::post('/cadastro', [RegisteredUserController::class, 'store'])
+        ->middleware('throttle:registration')
+        ->name('register.store');
+
+    Route::get('/entrar', [SessionController::class, 'create'])->name('login');
+    Route::post('/entrar', [SessionController::class, 'store'])->name('login.store');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::post('/sair', [SessionController::class, 'destroy'])->name('logout');
+
+    Route::get('/painel', DashboardController::class)->name('dashboard');
+});

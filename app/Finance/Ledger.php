@@ -3,8 +3,10 @@
 namespace App\Finance;
 
 use App\Enums\TransactionType;
+use App\Import\StatementLine;
 use App\Models\Account;
 use App\Models\Category;
+use App\Models\ImportBatch;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
@@ -36,6 +38,55 @@ class Ledger
         return DB::transaction(fn (): Transaction => $entry->type === TransactionType::Transfer
             ? $this->writeTransfer($user, $entry, $existing)
             : $this->writeSingle($user, $entry, $existing));
+    }
+
+    /**
+     * Writes imported statement lines as paid income/expense entries of one account,
+     * skipping any whose import key the account already has. Returns how many were written.
+     *
+     * @param  array<string, StatementLine>  $lines  keyed by import key
+     */
+    public function import(User $user, Account $account, ImportBatch $batch, array $lines): int
+    {
+        if ($account->user_id !== $user->id) {
+            throw InvalidEntry::unknownAccount();
+        }
+
+        if ($account->isArchived()) {
+            throw InvalidEntry::archivedAccount();
+        }
+
+        $now = now();
+        $rows = [];
+
+        foreach ($lines as $key => $line) {
+            if ($line->amount->isZero()) {
+                continue;
+            }
+
+            $rows[] = [
+                'user_id' => $user->id,
+                'account_id' => $account->id,
+                'category_id' => null,
+                'type' => ($line->amount->isNegative() ? TransactionType::Expense : TransactionType::Income)->value,
+                'amount' => $line->amount->cents,
+                'occurred_on' => $line->date->toDateString(),
+                'description' => mb_substr($line->description, 0, 140),
+                'paid' => true,
+                'import_batch_id' => $batch->id,
+                'import_key' => (string) $key,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        $written = 0;
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            $written += Transaction::query()->insertOrIgnore($chunk);
+        }
+
+        return $written;
     }
 
     public function delete(Transaction $transaction): void

@@ -25,11 +25,14 @@ use Illuminate\Support\Carbon;
  * @property string $description
  * @property bool $paid
  * @property string|null $transfer_id
+ * @property int|null $import_batch_id
+ * @property string|null $import_key
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read User $user
  * @property-read Account $account
  * @property-read Category|null $category
+ * @property-read ImportBatch|null $importBatch
  */
 class Transaction extends Model
 {
@@ -60,6 +63,14 @@ class Transaction extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    /**
+     * @return BelongsTo<ImportBatch, $this>
+     */
+    public function importBatch(): BelongsTo
+    {
+        return $this->belongsTo(ImportBatch::class);
     }
 
     public function isTransfer(): bool

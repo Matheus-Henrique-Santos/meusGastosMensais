@@ -14,6 +14,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Importação de extratos** OFX (SGML e XML, em UTF-8 ou Windows-1252) e CSV com escolha das colunas, prévia com os repetidos marcados e confirmação antes de gravar.
 - **Cartão de crédito** com fechamento, vencimento e limite: compras à vista ou em até 48 parcelas caem na fatura certa, a fatura mostra total, pago, falta e situação (aberta, fechada, paga, vencida), o pagamento sai de outra conta e libera o limite, e o estorno cancela as parcelas ainda não faturadas.
 - **Regras de categorização** ("contém uber → Transporte", com conta e faixa de valor opcionais e prioridade), aplicadas na importação e sob demanda aos lançamentos sem categoria; dá para criar uma regra a partir de um lançamento.
+- **Orçamentos mensais** por categoria (o da categoria inclui as subcategorias): planejado × gasto com barra de progresso, cópia do mês anterior e aviso no app e por e-mail ao chegar a 80% e ao passar de 100% — uma vez por limite.
 
 ## Stack
 
@@ -33,6 +34,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Importar duas vezes não duplica.** Cada linha do extrato ganha uma chave de importação — o FITID do banco ou, sem ele, um hash de data, valor, descrição normalizada e quantas vezes essa combinação já apareceu no arquivo — única por conta no banco de dados. Reimportar o mesmo arquivo ou um período sobreposto ignora o que já existe (inclusive em duas importações simultâneas), e duas compras idênticas no mesmo dia continuam sendo duas.
 - **Fatura derivada, como o saldo.** A fatura guarda só a competência e as datas; total e pagamentos vêm dos lançamentos que apontam para ela. Compra no dia do fechamento vai para a fatura seguinte, dias além do fim do mês caem no último dia, e os centavos que não dividem igualmente ficam na 1ª parcela (R$ 100,00 em 3× = 33,34 + 33,33 + 33,33). A compra parcelada consome o limite inteiro na hora, como no banco.
 - **Regras previsíveis e que não atropelam o usuário.** A ordem de avaliação é explícita (prioridade, depois o texto mais específico, depois a regra mais antiga), uma regra de despesa nunca categoriza uma entrada, e só lançamentos sem categoria são tocados — o que a pessoa escolheu à mão fica.
+- **Alertas que saem uma vez.** O Ledger dispara um evento só depois do commit; cada limite (80%, 100%) é reservado com um insert num índice único, então dois lançamentos simultâneos não geram aviso duplicado, e cruzar os dois de uma vez manda só o maior. Só despesa paga conta — conta pendente ainda não é dinheiro gasto.
 - **Dados por usuário, sempre.** Todo registro pertence a um usuário e é acessado via Policy; tentar abrir o dado de outra pessoa responde 404.
 - **Datas no fuso de quem usa.** Lançamentos são datas de calendário no Brasil; "hoje" e "este mês" seguem `America/Sao_Paulo`.
 - **Eloquent estrito fora de produção.** Lazy loading, atributos inexistentes e campos descartados em silêncio quebram o teste em vez de virarem bug em produção.

@@ -4,6 +4,7 @@ namespace App\Finance;
 
 use App\Enums\CategoryKind;
 use App\Enums\TransactionType;
+use App\Events\ExpensesRecorded;
 use App\Import\StatementLine;
 use App\Models\Account;
 use App\Models\Category;
@@ -44,9 +45,15 @@ class Ledger
             throw InvalidEntry::installmentLocked();
         }
 
-        return DB::transaction(fn (): Transaction => $entry->type === TransactionType::Transfer
+        $transaction = DB::transaction(fn (): Transaction => $entry->type === TransactionType::Transfer
             ? $this->writeTransfer($user, $entry, $existing)
             : $this->writeSingle($user, $entry, $existing));
+
+        if ($entry->type === TransactionType::Expense && $entry->paid) {
+            $this->expensesRecorded($user->id, [$entry->occurredOn]);
+        }
+
+        return $transaction;
     }
 
     /**
@@ -106,6 +113,13 @@ class Ledger
 
         foreach (array_chunk($rows, 500) as $chunk) {
             $written += Transaction::query()->insertOrIgnore($chunk);
+        }
+
+        if ($written > 0) {
+            $this->expensesRecorded($user->id, array_map(
+                fn (StatementLine $line): CarbonImmutable => $line->date,
+                array_filter($lines, fn (StatementLine $line): bool => $line->amount->isNegative()),
+            ));
         }
 
         return $written;
@@ -170,6 +184,8 @@ class Ledger
 
                 $written[] = $transaction;
             }
+
+            $this->expensesRecorded($user->id, array_map(fn (Transaction $t): CarbonImmutable => CarbonImmutable::parse($t->occurred_on), $written));
 
             return $written;
         });
@@ -247,6 +263,10 @@ class Ledger
             : Transaction::query()->whereKey($transaction->id);
 
         $query->update(['paid' => $paid]);
+
+        if ($paid && $transaction->type === TransactionType::Expense) {
+            $this->expensesRecorded($transaction->user_id, [CarbonImmutable::parse($transaction->occurred_on)]);
+        }
     }
 
     /**
@@ -266,6 +286,20 @@ class Ledger
         }
 
         return [$legs[0], $legs[1]];
+    }
+
+    /**
+     * Lets budgets of the touched months check their thresholds once the write commits.
+     *
+     * @param  array<array-key, CarbonImmutable>  $dates
+     */
+    private function expensesRecorded(int $userId, array $dates): void
+    {
+        $months = array_values(array_unique(array_map(fn (CarbonImmutable $date): string => $date->startOfMonth()->toDateString(), $dates)));
+
+        if ($months !== []) {
+            ExpensesRecorded::dispatch($userId, $months);
+        }
     }
 
     private function writeSingle(User $user, Entry $entry, ?Transaction $existing): Transaction

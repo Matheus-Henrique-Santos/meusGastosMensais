@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property int $user_id
+ * @property int|null $created_by
  * @property int $account_id
  * @property int|null $category_id
  * @property TransactionType $type
@@ -35,6 +36,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read User $user
+ * @property-read User|null $creator
  * @property-read Account $account
  * @property-read Category|null $category
  * @property-read ImportBatch|null $importBatch
@@ -54,6 +56,17 @@ class Transaction extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Who typed it in (the owner or someone of the household); null when it came from an
+     * import, a bank sync or a recurrence.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
     }
 
     /**

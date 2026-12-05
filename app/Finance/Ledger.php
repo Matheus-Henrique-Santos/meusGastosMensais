@@ -31,8 +31,11 @@ class Ledger
     /**
      * Records a new entry, or changes an existing one, and returns the transaction the
      * user sees (for a transfer: the leg leaving the origin account).
+     *
+     * $user owns the accounts and categories; $actor is who typed it in, when that is
+     * someone of the owner's household writing in a shared account.
      */
-    public function save(User $user, Entry $entry, ?Transaction $existing = null): Transaction
+    public function save(User $user, Entry $entry, ?Transaction $existing = null, ?User $actor = null): Transaction
     {
         if ($existing !== null && $existing->isTransfer() !== ($entry->type === TransactionType::Transfer)) {
             throw InvalidEntry::typeChange();
@@ -47,8 +50,8 @@ class Ledger
         }
 
         $transaction = DB::transaction(fn (): Transaction => $entry->type === TransactionType::Transfer
-            ? $this->writeTransfer($user, $entry, $existing)
-            : $this->writeSingle($user, $entry, $existing));
+            ? $this->writeTransfer($user, $entry, $existing, $actor ?? $user)
+            : $this->writeSingle($user, $entry, $existing, $actor ?? $user));
 
         if ($entry->type === TransactionType::Expense && $entry->paid) {
             $this->expensesRecorded($user->id, [$entry->occurredOn]);
@@ -204,6 +207,7 @@ class Ledger
 
                 $transaction = new Transaction;
                 $transaction->user()->associate($user);
+                $transaction->created_by = $user->id;
                 $transaction->account()->associate($card);
                 $transaction->category()->associate($category);
                 $transaction->invoice()->associate($this->invoice($card, $cycle, $firstInvoice->addMonthsNoOverflow($n - 1)));
@@ -340,13 +344,18 @@ class Ledger
         }
     }
 
-    private function writeSingle(User $user, Entry $entry, ?Transaction $existing): Transaction
+    private function writeSingle(User $user, Entry $entry, ?Transaction $existing, User $actor): Transaction
     {
         $account = $this->account($user, $entry->accountId, 'accountId', $existing?->account_id);
         $category = $this->category($user, $entry);
 
         $transaction = $existing ?? new Transaction;
         $transaction->user()->associate($user);
+
+        if (! $transaction->exists) {
+            $transaction->created_by = $actor->id;
+        }
+
         $transaction->account()->associate($account);
         $transaction->category()->associate($category);
         $cycle = $account->billingCycle();
@@ -369,7 +378,7 @@ class Ledger
         return $transaction;
     }
 
-    private function writeTransfer(User $user, Entry $entry, ?Transaction $existing): Transaction
+    private function writeTransfer(User $user, Entry $entry, ?Transaction $existing, User $actor): Transaction
     {
         [$out, $in] = $existing !== null ? $this->legs($existing) : [new Transaction, new Transaction];
 
@@ -384,6 +393,12 @@ class Ledger
         $from = $this->account($user, $entry->accountId, 'accountId', $out->exists ? $out->account_id : null);
         $to = $this->account($user, $entry->toAccountId, 'toAccountId', $in->exists ? $in->account_id : null);
         $transferId = $existing->transfer_id ?? (string) Str::uuid();
+
+        foreach ([$out, $in] as $leg) {
+            if (! $leg->exists) {
+                $leg->created_by = $actor->id;
+            }
+        }
 
         $this->writeLeg($out, $user, $from, $entry->amount->negate(), $entry, $transferId);
         $this->writeLeg($in, $user, $to, $entry->amount, $entry, $transferId);

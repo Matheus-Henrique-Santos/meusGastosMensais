@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property int $user_id
+ * @property int|null $household_id
  * @property string $name
  * @property AccountType $type
  * @property Money $opening_balance
@@ -29,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read User $user
+ * @property-read Household|null $household
  */
 class Account extends Model
 {
@@ -43,6 +45,21 @@ class Account extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * The household that sees this account, when its owner shared it.
+     *
+     * @return BelongsTo<Household, $this>
+     */
+    public function household(): BelongsTo
+    {
+        return $this->belongsTo(Household::class);
+    }
+
+    public function isShared(): bool
+    {
+        return $this->household_id !== null;
     }
 
     /**

@@ -28,7 +28,8 @@ test('Matheus signs in by user name and sees the dashboard with the demo books',
     await signIn(page, 'matheus');
 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.getByText('Salário').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Olá, Matheus' })).toBeVisible();
+    await expect(page.getByText('Moradia').first()).toBeVisible();
     await shot(page, '03-dashboard');
 });
 

@@ -1,0 +1,92 @@
+# Local environment in one command:  docker compose up -d --build --wait
+#   app        http://localhost:8000   (demo: demo@meusgastos.test / password)
+#   mailpit    http://localhost:8025   (budget alerts and household invitations)
+#
+# The APP_KEY and webhook secret below are for this local stack only. Set your own
+# (php artisan key:generate --show) for anything else.
+
+x-app: &app
+  build: .
+  image: meus-gastos:local
+  restart: unless-stopped
+  environment: &app-env
+    APP_NAME: Meus Gastos
+    APP_ENV: local
+    APP_DEBUG: "true"
+    APP_URL: http://localhost:8000
+    APP_KEY: ${APP_KEY:-base64:bWV1cy1nYXN0b3MtbG9jYWwtb25seS1kby1ub3QtdXM=}
+    APP_LOCALE: pt_BR
+    APP_TIMEZONE: America/Sao_Paulo
+    LOG_CHANNEL: stderr
+    LOG_LEVEL: info
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_PORT: 5432
+    DB_DATABASE: meus_gastos
+    DB_USERNAME: meus_gastos
+    DB_PASSWORD: meus_gastos
+    SESSION_DRIVER: database
+    CACHE_STORE: database
+    QUEUE_CONNECTION: database
+    MAIL_MAILER: smtp
+    MAIL_HOST: mailpit
+    MAIL_PORT: 1025
+    MAIL_FROM_ADDRESS: nao-responda@meusgastos.test
+    BANKING_DEMO_WEBHOOK_SECRET: ${BANKING_DEMO_WEBHOOK_SECRET:-segredo-local-do-banco-demo}
+
+services:
+  app:
+    <<: *app
+    environment:
+      <<: *app-env
+      CONTAINER_ROLE: app
+      DEMO_SEED: ${DEMO_SEED:-true}
+    ports:
+      - "8000:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  queue:
+    <<: *app
+    environment:
+      <<: *app-env
+      CONTAINER_ROLE: queue
+    depends_on:
+      app:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app
+    environment:
+      <<: *app-env
+      CONTAINER_ROLE: scheduler
+    depends_on:
+      app:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: meus_gastos
+      POSTGRES_USER: meus_gastos
+      POSTGRES_PASSWORD: meus_gastos
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meus_gastos -d meus_gastos"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.27.0
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+
+volumes:
+  postgres-data:

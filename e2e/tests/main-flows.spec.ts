@@ -159,7 +159,7 @@ test('creates an API token on screen and uses it against the API', async ({ page
     await page.getByRole('button', { name: 'Criar token' }).click();
 
     const secret = (await page.locator('[x-ref="secret"]').textContent())?.trim() ?? '';
-    expect(secret).toMatch(/^mg_/);
+    expect(secret).toMatch(/^\d+\|mg_/);
     await shot(page, '17-api-token');
 
     const anonymous = await request.get('/api/v1/accounts', { headers: { Accept: 'application/json' } });

@@ -63,7 +63,7 @@ test('creates an account and records an expense, a transfer and an income', asyn
     await selectByText(form.getByLabel('Categoria'), 'Mercado');
     await form.getByRole('button', { name: 'Salvar' }).click();
     await expect(form).toBeHidden();
-    await expect(page.getByText('Compra do mês (e2e)')).toBeVisible();
+    await expect(page.getByText('Compra do mês (e2e)').first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
     form = page.getByRole('dialog');
@@ -105,7 +105,7 @@ test('imports an OFX statement once and recognises it the second time', async ({
         if (round === 1) {
             await shot(page, '08-import-preview');
             await page.getByRole('button', { name: 'Importar 2' }).click();
-            await expect(page.getByText('2 lançamentos importados')).toBeVisible();
+            await expect(page.getByText('2 lançamentos importados').first()).toBeVisible();
         } else {
             await expect(page.getByText('Já importado')).toHaveCount(2);
             await expect(page.getByRole('button', { name: 'Importar 0' })).toBeDisabled();

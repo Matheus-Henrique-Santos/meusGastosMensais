@@ -8,6 +8,7 @@ use App\Finance\AccountBalances;
 use App\Finance\Entry;
 use App\Finance\InvalidEntry;
 use App\Finance\Ledger;
+use App\Households\HouseholdAccess;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
 use App\Models\Category;
@@ -138,7 +139,7 @@ class SharedAccount extends Component
         $this->say("Lançamento excluído: {$transaction->description}.");
     }
 
-    public function render(AccountBalances $balances): View
+    public function render(AccountBalances $balances, HouseholdAccess $access): View
     {
         $account = $this->account();
         $user = $this->user();
@@ -153,6 +154,8 @@ class SharedAccount extends Component
             ->get();
 
         $canRecord = Gate::allows('record', $account);
+        // The role is read once; asking the policy per row would query it for every entry.
+        $role = $canRecord ? $access->roleOver($user, $account) : null;
         $kind = $this->type === TransactionType::Income->value ? CategoryKind::Income : CategoryKind::Expense;
 
         return view('livewire.households.shared-account', [
@@ -162,7 +165,7 @@ class SharedAccount extends Component
             'canRecord' => $canRecord,
             'balance' => $balances->ofAccounts([$account->id])[$account->id] ?? $account->opening_balance,
             'transactions' => $transactions,
-            'deletable' => $canRecord ? $transactions->filter(fn (Transaction $t): bool => Gate::allows('deleteShared', $t))->modelKeys() : [],
+            'deletable' => $canRecord ? $transactions->filter(fn (Transaction $t): bool => $access->deleteDecision($user, $t, $role)->allowed())->modelKeys() : [],
             'categories' => Category::query()
                 ->where('user_id', $account->user_id)
                 ->where('kind', $kind)

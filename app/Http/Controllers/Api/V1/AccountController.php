@@ -30,12 +30,13 @@ class AccountController extends ApiController
         $shared = $this->access->sharedWith($user)->when(! $withArchived, fn ($query) => $query->whereNull('archived_at'))->get();
         $accounts = $own->concat($shared);
         $balances = $this->balances->ofAccounts($accounts->map(fn (Account $account): int => $account->id)->all());
+        $membership = $shared->isEmpty() ? null : $this->access->membership($user);
 
         return response()->json([
             'data' => $accounts->map(fn (Account $account): AccountResource => new AccountResource(
                 $account,
                 $balances[$account->id] ?? $account->opening_balance,
-                $this->access->roleOver($user, $account),
+                $this->access->roleVia($membership, $user, $account),
             ))->all(),
         ]);
     }

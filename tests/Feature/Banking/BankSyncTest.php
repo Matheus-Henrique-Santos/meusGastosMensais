@@ -1,0 +1,144 @@
+<?php
+
+use App\Banking\BankSync;
+use App\Banking\Drivers\FakeAggregator;
+use App\Enums\CategoryKind;
+use App\Enums\ConnectionStatus;
+use App\Finance\AccountBalances;
+use App\Jobs\SyncBankConnection;
+use App\Models\Account;
+use App\Models\BankAccountLink;
+use App\Models\BankConnection;
+use App\Models\CategorizationRule;
+use App\Models\Category;
+use App\Models\ImportBatch;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Support\Money;
+use Carbon\CarbonImmutable;
+
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-05 10:00'));
+
+    $this->user = User::factory()->create();
+    $this->account = Account::factory()->for($this->user)->create(['name' => 'Corrente']);
+    $this->connection = BankConnection::factory()->for($this->user)->create();
+    $this->link = linkFor($this->connection, 'checking', $this->account);
+    $this->sync = app(BankSync::class);
+});
+
+function linkFor(BankConnection $connection, string $external, ?Account $account = null): BankAccountLink
+{
+    $link = new BankAccountLink(['external_account_id' => $external, 'name' => ucfirst($external), 'mask' => '•••• 0001']);
+    $link->connection()->associate($connection);
+    $link->account()->associate($account);
+    $link->save();
+
+    return $link;
+}
+
+it('gives the same lines with the same ids for the same connection and dates', function () {
+    $driver = new FakeAggregator;
+    $since = CarbonImmutable::parse('2026-11-01');
+
+    $first = $driver->transactions($this->connection, 'checking', $since);
+    $second = $driver->transactions($this->connection, 'checking', $since);
+
+    expect($first)->not->toBeEmpty()
+        ->and(array_map(fn ($line) => [$line->externalId, $line->amount->cents], $first))
+        ->toBe(array_map(fn ($line) => [$line->externalId, $line->amount->cents], $second))
+        ->and(collect($first)->pluck('externalId')->unique())->toHaveCount(count($first))
+        ->and(collect($first)->every(fn ($line) => $line->date->gte($since) && $line->date->lte(today())))->toBeTrue();
+});
+
+it('imports the movements of linked accounts through the statement importer', function () {
+    $expected = (new FakeAggregator)->transactions($this->connection, 'checking', today()->toImmutable()->subDays(BankSync::INITIAL_DAYS));
+
+    $written = $this->sync->sync($this->connection);
+
+    $total = array_sum(array_map(fn ($line) => $line->amount->cents, $expected));
+
+    expect($written)->toBe(count($expected))
+        ->and(Transaction::query()->where('account_id', $this->account->id)->count())->toBe(count($expected))
+        ->and(Transaction::query()->where('paid', false)->exists())->toBeFalse()
+        ->and(app(AccountBalances::class)->for($this->user)[$this->account->id]->cents)->toBe($total)
+        ->and(ImportBatch::query()->sole()->only('format', 'filename'))->toBe(['format' => 'api', 'filename' => 'Banco Demonstração · Checking'])
+        ->and($this->link->fresh()->synced_through->toDateString())->toBe('2026-12-05')
+        ->and($this->connection->fresh()->last_synced_at)->not->toBeNull();
+});
+
+it('never duplicates when it runs again, even after more days have passed', function () {
+    $this->sync->sync($this->connection);
+    $count = Transaction::query()->count();
+
+    expect($this->sync->sync($this->connection))->toBe(0)
+        ->and(Transaction::query()->count())->toBe($count);
+
+    // Ten days later only the new days come in; the overlap re-read is skipped by the keys.
+    $this->travelTo(CarbonImmutable::parse('2026-12-15 10:00'));
+    $new = (new FakeAggregator)->transactions($this->connection, 'checking', CarbonImmutable::parse('2026-12-06'));
+
+    expect($this->sync->sync($this->connection))->toBe(count($new))
+        ->and(Transaction::query()->count())->toBe($count + count($new));
+});
+
+it('namespaces the provider ids so they never clash with statement files', function () {
+    $this->sync->sync($this->connection);
+
+    $line = (new FakeAggregator)->transactions($this->connection, 'checking', CarbonImmutable::parse('2026-11-05'))[0];
+
+    expect(Transaction::query()->where('import_key', 'f:'.hash('sha256', 'demo:'.$line->externalId))->exists())->toBeTrue();
+});
+
+it('ignores external accounts not linked, archived or belonging to someone else', function () {
+    linkFor($this->connection, 'savings');
+    $this->link->account()->associate(Account::factory()->for($this->user)->archived()->create())->save();
+
+    expect($this->sync->sync($this->connection))->toBe(0);
+
+    $stranger = Account::factory()->create();
+    $this->link->account()->associate($stranger)->save();
+
+    expect($this->sync->sync($this->connection))->toBe(0)
+        ->and(Transaction::query()->count())->toBe(0);
+});
+
+it('applies the categorisation rules to synced movements', function () {
+    $rent = Category::factory()->for($this->user)->create(['name' => 'Moradia', 'kind' => CategoryKind::Expense]);
+    CategorizationRule::factory()->for($this->user)->for($rent)->create(['contains' => 'aluguel']);
+
+    $this->sync->sync($this->connection);
+
+    expect(Transaction::query()->where('description', 'Aluguel')->pluck('category_id')->unique()->all())->toBe([$rent->id]);
+});
+
+it('marks the connection as failing when the provider is down, and recovers', function () {
+    $broken = BankConnection::factory()->for($this->user)->broken()->create();
+    linkFor($broken, 'checking', Account::factory()->for($this->user)->create());
+
+    expect($this->sync->sync($broken))->toBe(0)
+        ->and($broken->fresh()->status)->toBe(ConnectionStatus::Failing)
+        ->and($broken->fresh()->last_error)->toBe('O banco de demonstração está fora do ar.');
+
+    $this->connection->forceFill(['status' => ConnectionStatus::Failing, 'last_error' => 'x'])->save();
+    $this->sync->sync($this->connection);
+
+    expect($this->connection->fresh()->only('status', 'last_error'))->toBe(['status' => ConnectionStatus::Active, 'last_error' => null]);
+});
+
+it('does nothing for a disconnected connection', function () {
+    $this->connection->forceFill(['status' => ConnectionStatus::Disconnected])->save();
+
+    SyncBankConnection::dispatchSync($this->connection);
+
+    expect(Transaction::query()->count())->toBe(0);
+});
+
+it('stores amounts in cents with the sign of the bank', function () {
+    $this->sync->sync($this->connection);
+
+    $salary = Transaction::query()->where('description', 'Salário Empresa Exemplo')->firstOrFail();
+    $rent = Transaction::query()->where('description', 'Aluguel')->firstOrFail();
+
+    expect([$salary->amount->cents, $rent->amount->cents])->toBe([Money::parse('6.500,00')->cents, Money::parse('-1.800,00')->cents]);
+});

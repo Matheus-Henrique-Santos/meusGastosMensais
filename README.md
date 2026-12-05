@@ -12,6 +12,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Categorias** de receita e despesa com subcategorias; um conjunto padrão é criado no cadastro.
 - **Lançamentos** do mês com navegação entre meses, filtros (conta, categoria com subcategorias, tipo, situação) e totais de receitas, despesas e resultado. Transferências entre contas são gravadas como um par e não contam como receita nem despesa.
 - **Importação de extratos** OFX (SGML e XML, em UTF-8 ou Windows-1252) e CSV com escolha das colunas, prévia com os repetidos marcados e confirmação antes de gravar.
+- **Cartão de crédito** com fechamento, vencimento e limite: compras à vista ou em até 48 parcelas caem na fatura certa, a fatura mostra total, pago, falta e situação (aberta, fechada, paga, vencida), o pagamento sai de outra conta e libera o limite, e o estorno cancela as parcelas ainda não faturadas.
 - **Regras de categorização** ("contém uber → Transporte", com conta e faixa de valor opcionais e prioridade), aplicadas na importação e sob demanda aos lançamentos sem categoria; dá para criar uma regra a partir de um lançamento.
 
 ## Stack
@@ -30,6 +31,7 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 - **Dinheiro em centavos inteiros.** Nenhum valor monetário passa por `float`; formatação e parsing no padrão brasileiro ficam num value object.
 - **Saldo derivado, não armazenado.** O saldo de uma conta é o saldo inicial mais os lançamentos pagos, somados numa única consulta agregada para todas as contas; não existe saldo "desencontrado" para corrigir. Lançamentos pendentes aparecem no mês, mas não mexem no saldo.
 - **Importar duas vezes não duplica.** Cada linha do extrato ganha uma chave de importação — o FITID do banco ou, sem ele, um hash de data, valor, descrição normalizada e quantas vezes essa combinação já apareceu no arquivo — única por conta no banco de dados. Reimportar o mesmo arquivo ou um período sobreposto ignora o que já existe (inclusive em duas importações simultâneas), e duas compras idênticas no mesmo dia continuam sendo duas.
+- **Fatura derivada, como o saldo.** A fatura guarda só a competência e as datas; total e pagamentos vêm dos lançamentos que apontam para ela. Compra no dia do fechamento vai para a fatura seguinte, dias além do fim do mês caem no último dia, e os centavos que não dividem igualmente ficam na 1ª parcela (R$ 100,00 em 3× = 33,34 + 33,33 + 33,33). A compra parcelada consome o limite inteiro na hora, como no banco.
 - **Regras previsíveis e que não atropelam o usuário.** A ordem de avaliação é explícita (prioridade, depois o texto mais específico, depois a regra mais antiga), uma regra de despesa nunca categoriza uma entrada, e só lançamentos sem categoria são tocados — o que a pessoa escolheu à mão fica.
 - **Dados por usuário, sempre.** Todo registro pertence a um usuário e é acessado via Policy; tentar abrir o dado de outra pessoa responde 404.
 - **Datas no fuso de quem usa.** Lançamentos são datas de calendário no Brasil; "hoje" e "este mês" seguem `America/Sao_Paulo`.

@@ -39,6 +39,9 @@ class TransactionForm extends Form
 
     public bool $paid = true;
 
+    /** Credit card purchases only. */
+    public string $installments = '1';
+
     public function blank(?int $accountId = null): void
     {
         $this->resetErrorBag();
@@ -76,8 +79,20 @@ class TransactionForm extends Form
         $this->validate();
 
         $type = TransactionType::from($this->type);
+        $installments = (int) $this->installments;
 
         try {
+            if ($this->transaction === null && $type === TransactionType::Expense && $installments > 1) {
+                return $ledger->purchase($user, new Entry(
+                    type: $type,
+                    amount: Money::parse($this->amount),
+                    occurredOn: CarbonImmutable::createFromFormat('!Y-m-d', $this->occurredOn) ?: CarbonImmutable::today(),
+                    description: $this->description,
+                    accountId: (int) $this->accountId,
+                    categoryId: $this->categoryId !== '' ? (int) $this->categoryId : null,
+                ), $installments)[0];
+            }
+
             return $ledger->save($user, new Entry(
                 type: $type,
                 amount: Money::parse($this->amount),
@@ -107,6 +122,7 @@ class TransactionForm extends Form
             'toAccountId' => [Rule::requiredIf($this->type === TransactionType::Transfer->value), 'nullable', 'integer'],
             'categoryId' => ['nullable', 'integer'],
             'paid' => ['boolean'],
+            'installments' => ['required', 'integer', 'between:1,'.Ledger::MAX_INSTALLMENTS],
         ];
     }
 
@@ -124,6 +140,7 @@ class TransactionForm extends Form
             'accountId.*' => 'Escolha a conta.',
             'toAccountId.*' => 'Escolha a conta de destino.',
             'categoryId.*' => 'Escolha uma categoria válida.',
+            'installments.*' => 'Escolha de 1 a '.Ledger::MAX_INSTALLMENTS.' parcelas.',
         ];
     }
 }

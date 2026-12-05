@@ -103,9 +103,29 @@ class TransactionList extends Component
         $ledger->setPaid($transaction, ! $transaction->paid);
     }
 
+    /**
+     * Cancels the instalments of a card purchase that were not billed yet.
+     */
+    public function refund(int $id, Ledger $ledger): void
+    {
+        $transaction = $this->findAuthorized($id, 'delete');
+        $removed = $ledger->refundInstallments($transaction);
+
+        $removed === 0
+            ? $this->complain('Nenhuma parcela a cancelar: todas já foram faturadas.')
+            : $this->say(($removed === 1 ? '1 parcela futura cancelada' : "{$removed} parcelas futuras canceladas").'; as já faturadas continuam na fatura.');
+    }
+
     public function delete(int $id, Ledger $ledger): void
     {
         $transaction = $this->findAuthorized($id, 'delete');
+
+        if ($transaction->isInstallment()) {
+            $this->refund($id, $ledger);
+
+            return;
+        }
+
         $ledger->delete($transaction);
 
         $this->say("Lançamento excluído: {$transaction->description}.");
@@ -139,6 +159,7 @@ class TransactionList extends Component
             ->get();
 
         $accounts = $user->accounts()->orderByRaw('archived_at is not null')->orderBy('name')->get();
+        $selected = $accounts->firstWhere('id', (int) $this->form->accountId);
         $categories = $user->categories()->whereNull('parent_id')->with(['children' => fn ($query) => $query->orderBy('name')])->orderBy('name')->get();
         $balanceByAccount = app(AccountBalances::class)->for($user);
 
@@ -150,6 +171,7 @@ class TransactionList extends Component
             'categories' => $categories,
             'total' => array_reduce($accounts->reject->isArchived()->all(), fn (Money $sum, $account) => $sum->add($balanceByAccount[$account->id]), Money::zero()),
             'types' => TransactionType::cases(),
+            'canSplit' => $this->form->transaction === null && $this->form->type === TransactionType::Expense->value && $selected?->billingCycle() !== null,
         ]);
     }
 

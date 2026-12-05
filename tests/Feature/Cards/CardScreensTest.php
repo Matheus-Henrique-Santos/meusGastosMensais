@@ -1,0 +1,145 @@
+<?php
+
+use App\Enums\AccountType;
+use App\Enums\TransactionType;
+use App\Finance\Entry;
+use App\Finance\Ledger;
+use App\Livewire\Accounts\AccountManager;
+use App\Livewire\Cards\CardInvoices;
+use App\Livewire\Transactions\TransactionList;
+use App\Models\Account;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Support\Money;
+use Carbon\CarbonImmutable;
+use Livewire\Livewire;
+
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-05 10:00'));
+
+    $this->user = User::factory()->create();
+    $this->card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10, limit: '2.000,00')->create(['name' => 'Cartão Azul']);
+    $this->checking = Account::factory()->for($this->user)->create(['name' => 'Corrente', 'opening_balance' => Money::parse('1.000,00')]);
+});
+
+function cardPurchase(User $user, Account $card, string $amount, string $date, int $installments, string $description = 'Notebook'): array
+{
+    return app(Ledger::class)->purchase($user, new Entry(TransactionType::Expense, Money::parse($amount), CarbonImmutable::parse($date), $description, $card->id), $installments);
+}
+
+it('creates a credit card with closing day, due day and limit', function () {
+    Livewire::actingAs($this->user)->test(AccountManager::class)
+        ->call('create')
+        ->set('form.name', 'Cartão Verde')
+        ->set('form.type', AccountType::CreditCard->value)
+        ->call('save')
+        ->assertHasErrors(['form.closingDay', 'form.dueDay', 'form.creditLimit'])
+        ->set('form.closingDay', '25')
+        ->set('form.dueDay', '5')
+        ->set('form.creditLimit', '3.500,00')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSee('Limite disponível R$ 3.500,00 de R$ 3.500,00');
+
+    $card = Account::query()->where('name', 'Cartão Verde')->sole();
+
+    expect([$card->closing_day, $card->due_day, $card->credit_limit?->cents, $card->billingCycle()?->dueOn(CarbonImmutable::parse('2026-12-01'))->toDateString()])
+        ->toBe([25, 5, 350000, '2027-01-05']);
+});
+
+it('clears the billing fields when an account stops being a card', function () {
+    Livewire::actingAs($this->user)->test(AccountManager::class)
+        ->call('edit', $this->card->id)
+        ->assertSet('form.closingDay', '3')
+        ->set('form.type', AccountType::Checking->value)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($this->card->fresh()->only('closing_day', 'due_day', 'credit_limit'))->toBe(['closing_day' => null, 'due_day' => null, 'credit_limit' => null]);
+});
+
+it('offers instalments only for new expenses on a configured card and creates them', function () {
+    $component = Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->call('create')
+        ->set('form.accountId', (string) $this->checking->id)
+        ->assertViewHas('canSplit', false)
+        ->set('form.accountId', (string) $this->card->id)
+        ->assertViewHas('canSplit', true)
+        ->assertSee('Parcelas')
+        ->set('form.description', 'Geladeira')
+        ->set('form.amount', '1.000,00')
+        ->set('form.installments', '4')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSet('notice', 'Lançamento criado: Geladeira (1/4).');
+
+    expect(Transaction::query()->orderBy('id')->pluck('amount')->map->cents->all())->toBe([-25000, -25000, -25000, -25000]);
+
+    $component->set('form.installments', '49')->call('create')->set('form.installments', '49')
+        ->set('form.accountId', (string) $this->card->id)->set('form.description', 'X')->set('form.amount', '10,00')
+        ->call('save')
+        ->assertHasErrors(['form.installments' => 'Escolha de 1 a 48 parcelas.']);
+});
+
+it('refunds a purchase from the list instead of editing or deleting one instalment', function () {
+    cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3); // Dec (closed), Jan, Feb
+
+    Livewire::actingAs($this->user)->withQueryParams(['mes' => '2026-11'])->test(TransactionList::class)
+        ->assertSee('Notebook (1/3)')
+        ->assertSee('Estornar')
+        ->call('delete', Transaction::query()->where('installment_number', 1)->value('id'))
+        ->assertSet('notice', '2 parcelas futuras canceladas; as já faturadas continuam na fatura.')
+        ->call('refund', Transaction::query()->where('installment_number', 1)->value('id'))
+        ->assertSet('problem', 'Nenhuma parcela a cancelar: todas já foram faturadas.');
+
+    expect(Transaction::query()->count())->toBe(1);
+});
+
+it('shows the invoices of the card with totals, status and the limit', function () {
+    cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3);
+    cardPurchase($this->user, $this->card, '50,00', '2026-12-04', 1, 'Livro');
+
+    $this->actingAs($this->user)->get(route('cards.show', $this->card))
+        ->assertOk()
+        ->assertSee('Cartão Azul')
+        ->assertSee('R$ 1.650,00') // available: 2.000 - 350
+        ->assertSee('Fatura de janeiro de 2027')
+        ->assertSee('Livro')
+        ->assertSee('Notebook (2/3)');
+
+    Livewire::actingAs($this->user)->test(CardInvoices::class, ['accountId' => $this->card->id])
+        ->assertSet('month', '2027-01')
+        ->call('select', '2026-12')
+        ->assertSee('Fatura de dezembro de 2026')
+        ->assertSeeHtml('data-status>Fechada<')
+        ->assertSeeHtml('data-remaining>R$ 100,00<');
+});
+
+it('pays an invoice from another account, in full or in part', function () {
+    cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3);
+
+    $component = Livewire::actingAs($this->user)->test(CardInvoices::class, ['accountId' => $this->card->id])
+        ->call('select', '2026-12')
+        ->call('openPayment')
+        ->assertSet('payAmount', '100,00')
+        ->set('payAmount', '40,00')
+        ->call('pay')
+        ->assertHasErrors(['payFrom'])
+        ->set('payFrom', (string) $this->checking->id)
+        ->call('pay')
+        ->assertHasNoErrors()
+        ->assertSet('notice', 'Pagamento de R$ 40,00 registrado.')
+        ->assertSeeHtml('data-remaining>R$ 60,00<');
+
+    $component->call('openPayment')->set('payFrom', (string) $this->checking->id)->call('pay')
+        ->assertSeeHtml('data-status>Paga<');
+
+    expect((int) Transaction::query()->where('account_id', $this->checking->id)->sum('amount'))->toBe(-10000);
+});
+
+it('answers 404 for cards of someone else and for accounts that are not cards', function () {
+    $foreign = Account::factory()->creditCard()->create();
+
+    $this->actingAs($this->user)->get(route('cards.show', $foreign))->assertNotFound();
+    $this->actingAs($this->user)->get(route('cards.show', $this->checking))->assertNotFound();
+});

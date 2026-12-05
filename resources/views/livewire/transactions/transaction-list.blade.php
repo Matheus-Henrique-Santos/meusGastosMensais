@@ -148,13 +148,21 @@
                                 </div>
 
                                 <div class="flex shrink-0 flex-col gap-1 sm:flex-row">
-                                    <button type="button" wire:click="edit({{ $transaction->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                                    @if ($transaction->isInstallment())
+                                        <button type="button" wire:click="refund({{ $transaction->id }})"
+                                                wire:confirm="Estornar a compra? As parcelas ainda não faturadas serão canceladas."
+                                                class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Estornar</button>
+                                    @else
+                                        <button type="button" wire:click="edit({{ $transaction->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                                    @endif
                                     @unless ($transaction->isTransfer())
                                         <a href="{{ route('rules.index', ['lancamento' => $transaction->id]) }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50" title="Criar uma regra a partir deste lançamento">Regra</a>
                                     @endunless
-                                    <button type="button" wire:click="delete({{ $transaction->id }})"
-                                            wire:confirm="{{ $transaction->isTransfer() ? 'Excluir esta transferência? As duas pontas serão removidas.' : 'Excluir este lançamento?' }}"
-                                            class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
+                                    @unless ($transaction->isInstallment())
+                                        <button type="button" wire:click="delete({{ $transaction->id }})"
+                                                wire:confirm="{{ $transaction->isTransfer() ? 'Excluir esta transferência? As duas pontas serão removidas.' : 'Excluir este lançamento?' }}"
+                                                class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
+                                    @endunless
                                 </div>
                             </li>
                         @endforeach
@@ -219,7 +227,7 @@
                 <div @class(['grid gap-4', 'sm:grid-cols-2' => $form->type === 'transfer'])>
                     <div>
                         <label for="transaction-account" class="field-label">{{ $form->type === 'transfer' ? 'Sai de' : 'Conta' }}</label>
-                        <select id="transaction-account" wire:model="form.accountId" class="field-input" @error('form.accountId') aria-invalid="true" @enderror>
+                        <select id="transaction-account" wire:model.live="form.accountId" class="field-input" @error('form.accountId') aria-invalid="true" @enderror>
                             <option value="">Escolha…</option>
                             @foreach ($accounts as $account)
                                 @if (! $account->isArchived() || (string) $account->id === $form->accountId)
@@ -259,6 +267,18 @@
                             @endforeach
                         </select>
                         @error('form.categoryId') <p class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                @endif
+
+                @if ($canSplit)
+                    <div class="max-w-40">
+                        <label for="transaction-installments" class="field-label">Parcelas</label>
+                        <select id="transaction-installments" wire:model="form.installments" class="field-input" @error('form.installments') aria-invalid="true" @enderror>
+                            @foreach (range(1, \App\Finance\Ledger::MAX_INSTALLMENTS) as $n)
+                                <option value="{{ $n }}">{{ $n === 1 ? 'À vista' : $n.'×' }}</option>
+                            @endforeach
+                        </select>
+                        @error('form.installments') <p class="field-error">{{ $message }}</p> @enderror
                     </div>
                 @endif
 

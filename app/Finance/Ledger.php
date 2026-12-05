@@ -28,6 +28,9 @@ class Ledger
 {
     public const MAX_INSTALLMENTS = 48;
 
+    /** R$ 999.999.999,99: the most one entry may move, same cap as the API. */
+    public const MAX_ENTRY_CENTS = 99_999_999_999;
+
     /**
      * Records a new entry, or changes an existing one, and returns the transaction the
      * user sees (for a transfer: the leg leaving the origin account).
@@ -44,6 +47,8 @@ class Ledger
         if ($entry->amount->isZero() || $entry->amount->isNegative()) {
             throw InvalidEntry::nonPositiveAmount();
         }
+
+        self::guardMagnitude($entry->amount);
 
         if ($existing?->isInstallment()) {
             throw InvalidEntry::installmentLocked();
@@ -87,6 +92,8 @@ class Ledger
             if ($line->amount->isZero()) {
                 continue;
             }
+
+            self::guardMagnitude($line->amount);
 
             $category = $categories[$key] ?? null;
             $kind = $line->amount->isNegative() ? CategoryKind::Expense : CategoryKind::Income;
@@ -183,6 +190,8 @@ class Ledger
         if ($entry->amount->isZero() || $entry->amount->isNegative()) {
             throw InvalidEntry::nonPositiveAmount();
         }
+
+        self::guardMagnitude($entry->amount);
 
         if ($installments < 1 || $installments > self::MAX_INSTALLMENTS || $entry->amount->cents < $installments) {
             throw InvalidEntry::invalidInstallments(self::MAX_INSTALLMENTS);
@@ -408,6 +417,12 @@ class Ledger
 
     private function writeLeg(Transaction $leg, User $user, Account $account, Money $amount, Entry $entry, string $transferId): void
     {
+        // An invoice payment leg moved to another account no longer pays that card's invoice.
+        if ($leg->invoice_id !== null
+            && (int) CreditCardInvoice::query()->whereKey($leg->invoice_id)->value('account_id') !== $account->id) {
+            $leg->invoice()->dissociate();
+        }
+
         $leg->user()->associate($user);
         $leg->account()->associate($account);
         $leg->category()->dissociate();
@@ -419,6 +434,17 @@ class Ledger
             'description' => $entry->description,
             'paid' => $entry->paid,
         ])->save();
+    }
+
+    /**
+     * One entry is capped well below what Money can hold, so no user (or family member
+     * writing to a shared account) can push a balance past the representable range.
+     */
+    public static function guardMagnitude(Money $amount): void
+    {
+        if (abs($amount->cents) > self::MAX_ENTRY_CENTS) {
+            throw InvalidEntry::amountTooLarge();
+        }
     }
 
     /**

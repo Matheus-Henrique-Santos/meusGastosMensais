@@ -1,10 +1,16 @@
 <?php
 
 use App\Enums\AccountType;
+use App\Enums\TransactionType;
+use App\Finance\Entry;
+use App\Finance\Ledger;
 use App\Livewire\Accounts\AccountManager;
 use App\Models\Account;
+use App\Models\CreditCardInvoice;
+use App\Models\ImportBatch;
 use App\Models\User;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -133,3 +139,30 @@ it('answers 404 for accounts of another user, whatever the action', function (st
 
     expect($foreign->fresh())->name->toBe('Alheia')->archived_at->toBeNull();
 })->with(['edit', 'archive', 'restore', 'delete']);
+
+it('deletes a card whose only purchase was removed, with its empty invoices and import history', function () {
+    $card = Account::factory()->for($this->user)->creditCard()->create();
+    $purchase = app(Ledger::class)->save($this->user, new Entry(TransactionType::Expense, Money::parse('10,00'), CarbonImmutable::today(), 'Café', $card->id));
+    $purchase->delete();
+    ImportBatch::query()->forceCreate(['user_id' => $this->user->id, 'account_id' => $card->id, 'filename' => 'vazio.ofx', 'format' => 'ofx', 'lines_count' => 0]);
+
+    expect(CreditCardInvoice::query()->where('account_id', $card->id)->exists())->toBeTrue();
+
+    Livewire::actingAs($this->user)->test(AccountManager::class)
+        ->call('delete', $card->id)
+        ->assertSet('problem', null);
+
+    expect(Account::query()->whereKey($card->id)->exists())->toBeFalse()
+        ->and(CreditCardInvoice::query()->where('account_id', $card->id)->exists())->toBeFalse();
+});
+
+it('refuses amounts above the per entry cap in the forms', function () {
+    Livewire::actingAs($this->user)->test(AccountManager::class)
+        ->call('create')
+        ->set('form.name', 'Gigante')
+        ->set('form.openingBalance', '9.000.000.000.000.000,00')
+        ->call('save')
+        ->assertHasErrors('form.openingBalance');
+
+    expect(Account::count())->toBe(0);
+});

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Api;
 
 use App\Enums\TransactionType;
 use App\Finance\Entry;
+use App\Finance\Ledger;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
@@ -14,7 +15,7 @@ use Illuminate\Validation\Rule;
  */
 class StoreTransactionRequest extends FormRequest
 {
-    public const MAX_CENTS = 99_999_999_999;
+    public const MAX_CENTS = Ledger::MAX_ENTRY_CENTS;
 
     /**
      * @return array<string, mixed>

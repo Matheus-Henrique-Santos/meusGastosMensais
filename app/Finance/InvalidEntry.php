@@ -20,6 +20,11 @@ final class InvalidEntry extends DomainException
         return new self('O valor precisa ser maior que zero.', 'amount');
     }
 
+    public static function amountTooLarge(): self
+    {
+        return new self('O valor máximo por lançamento é R$ 999.999.999,99.', 'amount');
+    }
+
     public static function unknownAccount(string $field = 'accountId'): self
     {
         return new self('Escolha uma das suas contas.', $field);

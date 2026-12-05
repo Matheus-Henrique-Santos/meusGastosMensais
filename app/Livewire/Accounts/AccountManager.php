@@ -7,9 +7,12 @@ use App\Finance\AccountBalances;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\AccountForm;
 use App\Models\Account;
+use App\Models\CreditCardInvoice;
+use App\Models\ImportBatch;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -83,7 +86,13 @@ class AccountManager extends Component
             return;
         }
 
-        $account->delete();
+        // With no transactions left, its empty invoices and import history go with it
+        // (both restrict the delete at the database level).
+        DB::transaction(function () use ($account): void {
+            CreditCardInvoice::query()->where('account_id', $account->id)->delete();
+            ImportBatch::query()->where('account_id', $account->id)->delete();
+            $account->delete();
+        });
 
         $this->say("Conta \"{$account->name}\" excluída.");
     }

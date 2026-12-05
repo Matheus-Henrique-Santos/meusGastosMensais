@@ -2,6 +2,7 @@
 
 namespace App\Rules;
 
+use App\Finance\Ledger;
 use App\Support\Money;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -31,6 +32,12 @@ class ValidMoney implements ValidationRule
 
         if ($money->isNegative() && ! $this->allowNegative) {
             $fail('O valor não pode ser negativo.');
+
+            return;
+        }
+
+        if (abs($money->cents) > Ledger::MAX_ENTRY_CENTS) {
+            $fail('O valor máximo é R$ 999.999.999,99.');
         }
     }
 }

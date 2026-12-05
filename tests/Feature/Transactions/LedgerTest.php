@@ -169,3 +169,14 @@ it('does not turn a transfer into income or the other way round', function () {
 
     expect($income->type)->toBe(TransactionType::Income)->and($income->amount->cents)->toBe(1000);
 });
+
+it('caps one entry so a balance can never leave the range money can hold', function () {
+    $user = User::factory()->create();
+    $account = Account::factory()->for($user)->create();
+    $ledger = app(Ledger::class);
+
+    $ledger->save($user, new Entry(TransactionType::Expense, Money::fromCents(Ledger::MAX_ENTRY_CENTS), CarbonImmutable::today(), 'Teto', $account->id));
+
+    expect(fn () => $ledger->save($user, new Entry(TransactionType::Expense, Money::fromCents(Ledger::MAX_ENTRY_CENTS + 1), CarbonImmutable::today(), 'Acima', $account->id)))
+        ->toThrow(InvalidEntry::class, 'O valor máximo por lançamento é R$ 999.999.999,99.');
+});

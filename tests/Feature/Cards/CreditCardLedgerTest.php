@@ -159,3 +159,36 @@ it('only pays invoices of the user from another account', function () {
     expect(fn () => $pay($this->user, $this->card->id))->toThrow(InvalidEntry::class, 'outra conta')
         ->and(fn () => $pay(User::factory()->create(), $this->checking->id))->toThrow(InvalidEntry::class);
 });
+
+it('stops counting an invoice payment once the transfer is edited to another account', function () {
+    ($this->buy)('50,00', '2026-12-01');
+    [$december] = InvoiceSummary::forCard($this->card);
+    $savings = Account::factory()->for($this->user)->create(['name' => 'Poupança']);
+
+    $payment = $this->ledger->payInvoice($this->user, $december->invoice, new Entry(TransactionType::Transfer, Money::parse('50,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id));
+
+    $this->ledger->save($this->user, new Entry(TransactionType::Transfer, Money::parse('50,00'), CarbonImmutable::today(), 'Guardar', $this->checking->id, toAccountId: $savings->id), $payment->fresh());
+
+    [$december] = InvoiceSummary::forCard($this->card);
+
+    expect($december->paid->format())->toBe('R$ 0,00')
+        ->and(Transaction::query()->where('account_id', $savings->id)->sole()->invoice_id)->toBeNull();
+
+    // Back to the card: the leg is a plain transfer again, not tied to an invoice.
+    $this->ledger->save($this->user, new Entry(TransactionType::Transfer, Money::parse('50,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id, toAccountId: $this->card->id), $payment->fresh());
+
+    expect(Transaction::query()->where('account_id', $this->card->id)->where('type', TransactionType::Transfer)->sole()->invoice_id)->toBeNull();
+});
+
+it('keeps the invoice when an invoice payment is edited on the same card', function () {
+    ($this->buy)('50,00', '2026-12-01');
+    [$december] = InvoiceSummary::forCard($this->card);
+
+    $payment = $this->ledger->payInvoice($this->user, $december->invoice, new Entry(TransactionType::Transfer, Money::parse('20,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id));
+
+    $this->ledger->save($this->user, new Entry(TransactionType::Transfer, Money::parse('30,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id, toAccountId: $this->card->id), $payment->fresh());
+
+    [$december] = InvoiceSummary::forCard($this->card);
+
+    expect($december->paid->format())->toBe('R$ 30,00');
+});

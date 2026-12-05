@@ -27,6 +27,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $transfer_id
  * @property int|null $import_batch_id
  * @property string|null $import_key
+ * @property int|null $recurring_id
  * @property int|null $invoice_id
  * @property string|null $installment_group
  * @property int|null $installment_number
@@ -38,6 +39,7 @@ use Illuminate\Support\Carbon;
  * @property-read Category|null $category
  * @property-read ImportBatch|null $importBatch
  * @property-read CreditCardInvoice|null $invoice
+ * @property-read RecurringTransaction|null $recurring
  */
 class Transaction extends Model
 {
@@ -84,6 +86,14 @@ class Transaction extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(CreditCardInvoice::class, 'invoice_id');
+    }
+
+    /**
+     * @return BelongsTo<RecurringTransaction, $this>
+     */
+    public function recurring(): BelongsTo
+    {
+        return $this->belongsTo(RecurringTransaction::class, 'recurring_id');
     }
 
     public function isInstallment(): bool

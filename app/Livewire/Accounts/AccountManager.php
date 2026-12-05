@@ -3,6 +3,7 @@
 namespace App\Livewire\Accounts;
 
 use App\Enums\AccountType;
+use App\Finance\AccountBalances;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\AccountForm;
 use App\Models\Account;
@@ -75,6 +76,13 @@ class AccountManager extends Component
     public function delete(int $id): void
     {
         $account = $this->findAuthorized($id, 'delete');
+
+        if ($account->transactions()->exists()) {
+            $this->complain("A conta \"{$account->name}\" tem lançamentos. Arquive-a para tirá-la das listas sem perder o histórico.");
+
+            return;
+        }
+
         $account->delete();
 
         $this->say("Conta \"{$account->name}\" excluída.");
@@ -96,6 +104,7 @@ class AccountManager extends Component
 
         return view('livewire.accounts.account-manager', [
             'accounts' => $accounts,
+            'balances' => app(AccountBalances::class)->for($this->user()),
             'archivedCount' => $this->user()->accounts()->whereNotNull('archived_at')->count(),
             'types' => AccountType::options(),
         ]);

@@ -4,7 +4,7 @@ Cada item é entregue com testes, CI verde e critérios de aceite definidos ante
 
 - [x] 1. Scaffold: Laravel 13 + Livewire, PostgreSQL, Pest/Pint/Larastan, CI, autenticação própria, README e ROADMAP
 - [x] 2. Contas (corrente, poupança, carteira, cartão) e categorias hierárquicas por usuário
-- [ ] 3. Lançamentos: receitas, despesas e transferências em centavos; saldo derivado; lista mensal
+- [x] 3. Lançamentos: receitas, despesas e transferências em centavos; saldo derivado; lista mensal
 - [ ] 4. Importação de extrato OFX/CSV com prévia e deduplicação
 - [ ] 5. Regras de categorização automática
 - [ ] 6. Cartão de crédito: faturas, compras parceladas e pagamento de fatura

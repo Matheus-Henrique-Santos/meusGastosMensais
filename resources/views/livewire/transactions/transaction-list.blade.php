@@ -1,0 +1,274 @@
+<div>
+    <x-page-header title="Lançamentos" description="Receitas, despesas e transferências do mês.">
+        <x-slot:actions>
+            <x-button wire:click="create">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-4" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg>
+                Novo lançamento
+            </x-button>
+        </x-slot:actions>
+    </x-page-header>
+
+    <x-flash :status="$notice" :error="$problem" />
+
+    {{-- Month navigation and totals --}}
+    <div class="mb-6 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-1">
+            <button type="button" wire:click="previousMonth" class="rounded-xl p-2 text-ink-500 hover:bg-white hover:text-ink-900" aria-label="Mês anterior">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6" /></svg>
+            </button>
+            <h2 class="min-w-44 text-center text-lg font-semibold text-ink-900 first-letter:uppercase">{{ $monthLabel }}</h2>
+            <button type="button" wire:click="nextMonth" class="rounded-xl p-2 text-ink-500 hover:bg-white hover:text-ink-900" aria-label="Próximo mês">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6" /></svg>
+            </button>
+        </div>
+        <p class="text-right text-sm text-ink-500">Saldo atual nas contas <span class="block text-base font-semibold text-ink-900 tabular-nums">{{ $total->format() }}</span></p>
+    </div>
+
+    <div class="mb-6 grid gap-4 sm:grid-cols-3">
+        <div class="card p-5">
+            <p class="text-sm font-medium text-ink-500">Receitas</p>
+            <p class="mt-1 text-2xl font-semibold text-income-600 tabular-nums" data-total="income">{{ $summary->income->format() }}</p>
+        </div>
+        <div class="card p-5">
+            <p class="text-sm font-medium text-ink-500">Despesas</p>
+            <p class="mt-1 text-2xl font-semibold text-expense-600 tabular-nums" data-total="expenses">{{ $summary->expenses->negate()->format() }}</p>
+        </div>
+        <div class="card p-5">
+            <p class="text-sm font-medium text-ink-500">Resultado do mês</p>
+            <p @class(['mt-1 text-2xl font-semibold tabular-nums', 'text-expense-600' => $summary->result()->isNegative(), 'text-ink-900' => ! $summary->result()->isNegative()]) data-total="result">{{ $summary->result()->format() }}</p>
+            @if ($summary->pendingCount > 0)
+                <p class="mt-1 text-xs text-ink-500">{{ $summary->pendingCount }} {{ $summary->pendingCount === 1 ? 'lançamento pendente' : 'lançamentos pendentes' }}</p>
+            @endif
+        </div>
+    </div>
+
+    {{-- Filters --}}
+    <div class="card mb-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+        <select wire:model.live="accountFilter" class="field-input" aria-label="Filtrar por conta">
+            <option value="">Todas as contas</option>
+            @foreach ($accounts as $account)
+                <option value="{{ $account->id }}">{{ $account->name }}</option>
+            @endforeach
+        </select>
+        <select wire:model.live="categoryFilter" class="field-input" aria-label="Filtrar por categoria">
+            <option value="">Todas as categorias</option>
+            @foreach ($categories as $category)
+                <option value="{{ $category->id }}">{{ $category->name }}</option>
+                @foreach ($category->children as $child)
+                    <option value="{{ $child->id }}">&nbsp;&nbsp;› {{ $child->name }}</option>
+                @endforeach
+            @endforeach
+        </select>
+        <select wire:model.live="typeFilter" class="field-input" aria-label="Filtrar por tipo">
+            <option value="">Todos os tipos</option>
+            @foreach ($types as $type)
+                <option value="{{ $type->value }}">{{ $type->label() }}</option>
+            @endforeach
+        </select>
+        <select wire:model.live="statusFilter" class="field-input" aria-label="Filtrar por situação">
+            <option value="">Pagos e pendentes</option>
+            <option value="pagos">Só pagos</option>
+            <option value="pendentes">Só pendentes</option>
+        </select>
+        <x-button variant="ghost" wire:click="clearFilters">Limpar</x-button>
+    </div>
+
+    @if ($days->isEmpty())
+        <section class="card flex flex-col items-center px-6 py-14 text-center">
+            <h2 class="text-lg font-semibold text-ink-900">Nenhum lançamento neste mês</h2>
+            <p class="mt-2 max-w-sm text-sm text-ink-500">
+                @if ($accounts->isEmpty())
+                    Cadastre uma conta primeiro e depois registre receitas, despesas e transferências.
+                @else
+                    Registre receitas, despesas e transferências entre as suas contas.
+                @endif
+            </p>
+            @if ($accounts->isEmpty())
+                <x-button :href="route('accounts.index')" class="mt-6">Cadastrar conta</x-button>
+            @else
+                <x-button wire:click="create" class="mt-6">Novo lançamento</x-button>
+            @endif
+        </section>
+    @else
+        <div class="space-y-6">
+            @foreach ($days as $day => $entries)
+                <section wire:key="day-{{ $day }}">
+                    <h3 class="mb-2 px-1 text-xs font-semibold tracking-wide text-ink-400 uppercase">
+                        {{ \Carbon\CarbonImmutable::parse($day)->locale('pt_BR')->translatedFormat('l, d \d\e F') }}
+                    </h3>
+                    <ul class="card divide-y divide-ink-100">
+                        @foreach ($entries as $transaction)
+                            @php
+                                $incoming = ! $transaction->amount->isNegative();
+                                $tone = match ($transaction->type) {
+                                    \App\Enums\TransactionType::Income => 'bg-income-50 text-income-600',
+                                    \App\Enums\TransactionType::Expense => 'bg-expense-50 text-expense-600',
+                                    \App\Enums\TransactionType::Transfer => 'bg-brand-50 text-brand-600',
+                                };
+                            @endphp
+                            <li wire:key="transaction-{{ $transaction->id }}" class="flex items-center gap-3 px-4 py-3">
+                                <span class="grid size-10 shrink-0 place-items-center rounded-2xl {{ $tone }}" title="{{ $transaction->type->label() }}">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-5" aria-hidden="true">
+                                        @if ($transaction->isTransfer())
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h11l-3-3m3 13H6l3 3" />
+                                        @elseif ($incoming)
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m-6 6l6-6 6 6" />
+                                        @else
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m6-6l-6 6-6-6" />
+                                        @endif
+                                    </svg>
+                                </span>
+
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate font-medium text-ink-900">{{ $transaction->description }}</p>
+                                    <p class="truncate text-sm text-ink-500">
+                                        {{ $transaction->account->name }}
+                                        @if ($transaction->category)
+                                            · {{ $transaction->category->parent ? $transaction->category->parent->name.' › ' : '' }}{{ $transaction->category->name }}
+                                        @elseif (! $transaction->isTransfer())
+                                            · <span class="italic">Sem categoria</span>
+                                        @endif
+                                    </p>
+                                </div>
+
+                                <div class="text-right">
+                                    <p @class(['font-semibold tabular-nums', 'text-income-600' => $incoming && ! $transaction->isTransfer(), 'text-expense-600' => ! $incoming && ! $transaction->isTransfer(), 'text-ink-700' => $transaction->isTransfer()])>
+                                        {{ $transaction->amount->format() }}
+                                    </p>
+                                    <button type="button" wire:click="togglePaid({{ $transaction->id }})"
+                                            @class([
+                                                'mt-0.5 rounded-full px-2 py-0.5 text-xs font-semibold transition',
+                                                'bg-income-50 text-income-700 hover:bg-income-100' => $transaction->paid,
+                                                'bg-pending-50 text-pending-700 hover:bg-pending-100' => ! $transaction->paid,
+                                            ])
+                                            title="Clique para marcar como {{ $transaction->paid ? 'pendente' : 'pago' }}">
+                                        {{ $transaction->paid ? 'Pago' : 'Pendente' }}
+                                    </button>
+                                </div>
+
+                                <div class="flex shrink-0 flex-col gap-1 sm:flex-row">
+                                    <button type="button" wire:click="edit({{ $transaction->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                                    <button type="button" wire:click="delete({{ $transaction->id }})"
+                                            wire:confirm="{{ $transaction->isTransfer() ? 'Excluir esta transferência? As duas pontas serão removidas.' : 'Excluir este lançamento?' }}"
+                                            class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
+                                </div>
+                            </li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endforeach
+        </div>
+    @endif
+
+    @if ($showModal)
+        @php
+            $editingTransfer = (bool) $form->transaction?->isTransfer();
+        @endphp
+        <x-modal :title="$form->transaction ? 'Editar lançamento' : 'Novo lançamento'">
+            <form wire:submit="save" class="space-y-5" novalidate>
+                <fieldset>
+                    <legend class="sr-only">Tipo</legend>
+                    <div class="grid grid-cols-3 gap-1 rounded-2xl bg-ink-100 p-1">
+                        @foreach ($types as $type)
+                            @php
+                                $selected = $form->type === $type->value;
+                                // Editing cannot turn a transfer into income/expense or the other way round.
+                                $locked = $form->transaction && ($editingTransfer xor $type === \App\Enums\TransactionType::Transfer);
+                            @endphp
+                            <label @class([
+                                'flex cursor-pointer items-center justify-center rounded-xl px-2 py-2 text-sm font-semibold transition has-disabled:cursor-not-allowed has-disabled:opacity-40',
+                                'bg-white text-ink-900 shadow-sm' => $selected,
+                                'text-ink-500 hover:text-ink-800' => ! $selected,
+                            ])>
+                                <input type="radio" wire:model.live="form.type" value="{{ $type->value }}" class="sr-only" @disabled($locked)>
+                                {{ $type->label() }}
+                            </label>
+                        @endforeach
+                    </div>
+                    @error('form.type') <p class="field-error">{{ $message }}</p> @enderror
+                </fieldset>
+
+                <div>
+                    <label for="transaction-description" class="field-label">Descrição</label>
+                    <input id="transaction-description" type="text" wire:model="form.description" class="field-input" maxlength="140" autofocus
+                           placeholder="Ex.: Mercado, Salário, Aluguel" @error('form.description') aria-invalid="true" @enderror>
+                    @error('form.description') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="transaction-amount" class="field-label">Valor</label>
+                        <div class="relative">
+                            <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-ink-400">R$</span>
+                            <input id="transaction-amount" type="text" inputmode="decimal" wire:model="form.amount" class="field-input pl-10 tabular-nums" placeholder="0,00"
+                                   @error('form.amount') aria-invalid="true" @enderror>
+                        </div>
+                        @error('form.amount') <p class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="transaction-date" class="field-label">Data</label>
+                        <input id="transaction-date" type="date" wire:model="form.occurredOn" class="field-input" @error('form.occurredOn') aria-invalid="true" @enderror>
+                        @error('form.occurredOn') <p class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                </div>
+
+                <div @class(['grid gap-4', 'sm:grid-cols-2' => $form->type === 'transfer'])>
+                    <div>
+                        <label for="transaction-account" class="field-label">{{ $form->type === 'transfer' ? 'Sai de' : 'Conta' }}</label>
+                        <select id="transaction-account" wire:model="form.accountId" class="field-input" @error('form.accountId') aria-invalid="true" @enderror>
+                            <option value="">Escolha…</option>
+                            @foreach ($accounts as $account)
+                                @if (! $account->isArchived() || (string) $account->id === $form->accountId)
+                                    <option value="{{ $account->id }}">{{ $account->name }}</option>
+                                @endif
+                            @endforeach
+                        </select>
+                        @error('form.accountId') <p class="field-error">{{ $message }}</p> @enderror
+                    </div>
+
+                    @if ($form->type === 'transfer')
+                        <div>
+                            <label for="transaction-to-account" class="field-label">Entra em</label>
+                            <select id="transaction-to-account" wire:model="form.toAccountId" class="field-input" @error('form.toAccountId') aria-invalid="true" @enderror>
+                                <option value="">Escolha…</option>
+                                @foreach ($accounts as $account)
+                                    @if (! $account->isArchived() || (string) $account->id === $form->toAccountId)
+                                        <option value="{{ $account->id }}">{{ $account->name }}</option>
+                                    @endif
+                                @endforeach
+                            </select>
+                            @error('form.toAccountId') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
+                    @endif
+                </div>
+
+                @if ($form->type !== 'transfer')
+                    <div>
+                        <label for="transaction-category" class="field-label">Categoria</label>
+                        <select id="transaction-category" wire:model="form.categoryId" class="field-input" @error('form.categoryId') aria-invalid="true" @enderror>
+                            <option value="">Sem categoria</option>
+                            @foreach ($categories->where('kind', \App\Enums\TransactionType::tryFrom($form->type)?->categoryKind()) as $category)
+                                <option value="{{ $category->id }}">{{ $category->name }}</option>
+                                @foreach ($category->children as $child)
+                                    <option value="{{ $child->id }}">&nbsp;&nbsp;› {{ $child->name }}</option>
+                                @endforeach
+                            @endforeach
+                        </select>
+                        @error('form.categoryId') <p class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                @endif
+
+                <label class="flex items-center gap-2 text-sm text-ink-700">
+                    <input type="checkbox" wire:model="form.paid" class="size-4 rounded border-ink-300 text-brand-600 focus:ring-brand-200">
+                    Já foi {{ $form->type === 'income' ? 'recebido' : 'pago' }}
+                    <span class="text-ink-400">(pendentes não entram no saldo)</span>
+                </label>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <x-button variant="secondary" wire:click="closeModal">Cancelar</x-button>
+                    <x-button type="submit" wire:loading.attr="disabled" wire:target="save">Salvar</x-button>
+                </div>
+            </form>
+        </x-modal>
+    @endif
+</div>

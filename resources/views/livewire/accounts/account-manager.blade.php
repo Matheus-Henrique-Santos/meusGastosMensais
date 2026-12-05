@@ -43,16 +43,19 @@
                         </div>
                     </div>
 
+                    @php($balance = $balances[$account->id])
                     <div class="mt-5">
-                        <p class="text-xs font-medium tracking-wide text-ink-400 uppercase">Saldo inicial</p>
+                        <p class="text-xs font-medium tracking-wide text-ink-400 uppercase">Saldo atual</p>
                         <p @class([
                             'mt-0.5 text-xl font-semibold tabular-nums',
-                            'text-expense-600' => $account->opening_balance->isNegative(),
-                            'text-ink-900' => ! $account->opening_balance->isNegative(),
-                        ])>{{ $account->opening_balance->format() }}</p>
+                            'text-expense-600' => $balance->isNegative(),
+                            'text-ink-900' => ! $balance->isNegative(),
+                        ]) data-balance="{{ $account->id }}">{{ $balance->format() }}</p>
+                        <p class="mt-1 text-xs text-ink-500">Saldo inicial {{ $account->opening_balance->format() }}</p>
                     </div>
 
                     <div class="mt-5 flex flex-wrap gap-1 border-t border-ink-100 pt-4">
+                        <x-button variant="ghost" :href="route('transactions.index', ['conta' => $account->id])">Lançamentos</x-button>
                         <x-button variant="ghost" wire:click="edit({{ $account->id }})">Editar</x-button>
                         @if ($account->isArchived())
                             <x-button variant="ghost" wire:click="restore({{ $account->id }})">Reativar</x-button>

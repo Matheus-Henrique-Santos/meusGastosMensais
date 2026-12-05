@@ -9,6 +9,7 @@
  *   brand   → primary actions, links, focus rings
  *   income  → money coming in (receitas, saldo positivo)
  *   expense → money going out (despesas, saldo negativo, ações destrutivas)
+ *   pending → entries not paid yet
  *   ink     → text and neutral surfaces
  */
 @theme {
@@ -37,6 +38,10 @@
     --color-expense-500: #e11d48;
     --color-expense-600: #be123c;
     --color-expense-700: #9f1239;
+
+    --color-pending-50: #fffbeb;
+    --color-pending-100: #fef3c7;
+    --color-pending-700: #b45309;
 
     --color-ink-50: #f7f8f8;
     --color-ink-100: #eef0f0;

@@ -21,6 +21,7 @@
             ['label' => 'Importar extrato', 'route' => 'imports.index', 'icon' => 'M12 4v12m0 0l-4-4m4 4l4-4M4 20h16'],
             ['label' => 'Conexões', 'route' => 'banking.index', 'icon' => 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1'],
             ['label' => 'Regras', 'route' => 'rules.index', 'icon' => 'M4 6h16M4 12h10M4 18h6m10-3l-3 3-1.5-1.5'],
+            ['label' => 'Família', 'route' => 'households.index', 'icon' => 'M17 20v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1m18 0v-1a4 4 0 00-3-3.9M14 4.1a4 4 0 010 7.8M14 7a4 4 0 11-8 0 4 4 0 018 0z'],
             ['label' => 'Contas', 'route' => 'accounts.index', 'icon' => 'M3 10l9-6 9 6M5 10v8m4-8v8m6-8v8m4-8v8M3 20h18'],
             ['label' => 'Categorias', 'route' => 'categories.index', 'icon' => 'M4 6h7v7H4V6zm9 0h7v7h-7V6zM4 15h7v5H4v-5zm9 0h7v5h-7v-5z'],
         ];

@@ -1,0 +1,18 @@
+# Roadmap — Meus Gastos
+
+Cada item é entregue com testes, CI verde e critérios de aceite definidos antes do código.
+
+- [ ] 1. Scaffold: Laravel 13 + Livewire, PostgreSQL, Pest/Pint/Larastan, CI, autenticação própria, README e ROADMAP
+- [ ] 2. Contas (corrente, poupança, carteira, cartão) e categorias hierárquicas por usuário
+- [ ] 3. Lançamentos: receitas, despesas e transferências em centavos; saldo derivado; lista mensal
+- [ ] 4. Importação de extrato OFX/CSV com prévia e deduplicação
+- [ ] 5. Regras de categorização automática
+- [ ] 6. Cartão de crédito: faturas, compras parceladas e pagamento de fatura
+- [ ] 7. Orçamento mensal por categoria com alertas em 80% e 100%
+- [ ] 8. Recorrências (contas fixas) geradas por agendamento idempotente
+- [ ] 9. Conector de agregação bancária (contrato, driver fake, webhook assinado com HMAC, sincronização em fila)
+- [ ] 10. Painel: fluxo de caixa, gastos por categoria e evolução do saldo
+- [ ] 11. Metas de economia
+- [ ] 12. Compartilhamento familiar com papéis
+- [ ] 13. API REST v1 (Sanctum) documentada em OpenAPI
+- [ ] 14. Docker Compose e README final

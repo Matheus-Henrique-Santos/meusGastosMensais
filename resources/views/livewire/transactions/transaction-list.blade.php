@@ -107,7 +107,7 @@
                                     \App\Enums\TransactionType::Transfer => 'bg-brand-50 text-brand-600',
                                 };
                             @endphp
-                            <li wire:key="transaction-{{ $transaction->id }}" class="flex items-center gap-3 px-4 py-3">
+                            <li wire:key="transaction-{{ $transaction->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 sm:flex-nowrap">
                                 <span class="grid size-10 shrink-0 place-items-center rounded-2xl {{ $tone }}" title="{{ $transaction->type->label() }}">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-5" aria-hidden="true">
                                         @if ($transaction->isTransfer())
@@ -147,7 +147,8 @@
                                     </button>
                                 </div>
 
-                                <div class="flex shrink-0 flex-col gap-1 sm:flex-row">
+                                {{-- On phones the actions get their own row, so the description keeps the width. --}}
+                                <div class="-mb-1 flex w-full shrink-0 justify-end gap-1 sm:mb-0 sm:w-auto" data-actions>
                                     @if ($transaction->isInstallment())
                                         <button type="button" wire:click="refund({{ $transaction->id }})"
                                                 wire:confirm="Estornar a compra? As parcelas ainda não faturadas serão canceladas."

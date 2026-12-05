@@ -189,6 +189,14 @@ test('works on a phone screen and signs out', async ({ browser }) => {
     await page.goto('/lancamentos');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
+
+    // The row actions sit side by side under the entry, leaving the description its width.
+    const row = page.locator('li', { hasText: 'Freela (e2e)' }).first();
+    const edit = await row.getByRole('button', { name: 'Editar' }).boundingBox();
+    const remove = await row.getByRole('button', { name: 'Excluir' }).boundingBox();
+    expect(Math.abs((edit?.y ?? 0) - (remove?.y ?? 100)), 'actions stacked vertically').toBeLessThan(4);
+    const description = row.getByText('Freela (e2e)');
+    expect(await description.evaluate((el) => el.scrollWidth <= el.clientWidth), 'description truncated').toBe(true);
     await shot(page, '19-mobile-transactions');
 
     await page.getByRole('button', { name: 'Sair' }).first().click();

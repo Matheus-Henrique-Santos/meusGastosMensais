@@ -15,4 +15,4 @@ Cada item é entregue com testes, CI verde e critérios de aceite definidos ante
 - [x] 11. Metas de economia
 - [x] 12. Compartilhamento familiar com papéis
 - [x] 13. API REST v1 (Sanctum) documentada em OpenAPI
-- [ ] 14. Docker Compose e README final
+- [x] 14. Docker Compose e README final

@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/Matheus-Henrique-Santos/meusGastosMensais/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Matheus-Henrique-Santos/meusGastosMensais/actions/workflows/ci.yml)
 
-Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, importação de extratos bancários, orçamento por categoria e metas — para saber para onde vai cada real sem manter planilha.
+Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, importação de extratos e conexão com bancos, orçamento por categoria, metas, compartilhamento em família e API — para saber para onde vai cada real sem manter planilha.
 
-> Projeto em construção. O que já existe e o que vem a seguir está no [ROADMAP](ROADMAP.md).
+Os 14 itens do [ROADMAP](ROADMAP.md) foram entregues, cada um com critérios de aceite definidos antes do código, testes e CI verde.
 
-## O que já funciona
+## Funcionalidades
 
 - **Visão geral** com saldo em contas (sem cartões), receitas, despesas e resultado do mês, fluxo de caixa dos últimos 6 meses, gastos por categoria (subcategorias somadas na principal, as maiores e "Outras"), evolução do saldo em 30 dias e o que vence nos próximos 7 dias — gráficos SVG gerados no servidor, com tabela equivalente para leitores de tela.
 - **Contas** (corrente, poupança, carteira, cartão) com saldo inicial, saldo atual calculado e arquivamento.
@@ -30,7 +30,57 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 | Interface | Blade + Livewire, Tailwind CSS 4 (Vite) |
 | Banco | PostgreSQL 16 |
 | Qualidade | Pest 4, Larastan (nível 6), Pint |
-| CI | GitHub Actions: estilo, análise estática, testes em PHP 8.3 e 8.4 contra PostgreSQL, build do front-end |
+| API | Laravel Sanctum (tokens pessoais com permissões), OpenAPI 3.1 |
+| Infra | Docker (Apache + PHP 8.4, opcache), Docker Compose com PostgreSQL e Mailpit |
+| CI | GitHub Actions: estilo, análise estática, testes em PHP 8.3 e 8.4 contra PostgreSQL, build do front-end e smoke test da stack Docker |
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    subgraph Entrada
+        UI[Telas Livewire]
+        API[API REST v1<br/>tokens Sanctum]
+        IMP[Importação OFX/CSV]
+        BANK[Agregador bancário<br/>webhook HMAC + job]
+        REC[Recorrências<br/>comando agendado]
+    end
+
+    subgraph Domínio
+        LEDGER[[Ledger<br/>único escritor]]
+        POL{{Policies<br/>dono + família}}
+        RULES[Regras de<br/>categorização]
+        CYCLE[BillingCycle<br/>faturas]
+    end
+
+    subgraph Leitura
+        BAL[AccountBalances]
+        DASH[DashboardReport]
+        BUD[BudgetReport]
+        GOAL[GoalProgress]
+    end
+
+    UI --> POL
+    API --> POL
+    POL --> LEDGER
+    IMP --> RULES --> LEDGER
+    BANK --> IMP
+    REC --> LEDGER
+    LEDGER --> CYCLE
+    LEDGER -- ExpensesRecorded<br/>após o commit --> ALERT[BudgetMonitor<br/>alertas 80% / 100%]
+    LEDGER --> DB[(PostgreSQL)]
+    DB --> BAL & DASH & BUD & GOAL
+```
+
+| Pasta | Papel |
+| --- | --- |
+| `app/Finance` | Regras de dinheiro: `Ledger` (toda escrita de lançamento), ciclo do cartão, recorrências, relatórios agregados (saldos, painel, orçamentos, metas) |
+| `app/Import` | Parsers OFX/CSV e o importador com deduplicação |
+| `app/Banking` | Contrato do agregador, driver de demonstração, sincronização e assinatura de webhook |
+| `app/Households` | Família: convites, papéis, compartilhamento e resolução de acesso |
+| `app/Livewire` | Telas: só validam a entrada e chamam o domínio |
+| `app/Http/Controllers/Api/V1` | API: traduz HTTP para o mesmo domínio e as mesmas Policies das telas |
+| `app/Policies` | Quem vê e altera o quê (dado de outra pessoa é sempre 404) |
 
 ## Decisões de projeto
 
@@ -54,6 +104,28 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 
 ## Como rodar
 
+### Com Docker (recomendado)
+
+```bash
+git clone https://github.com/Matheus-Henrique-Santos/meusGastosMensais.git meus-gastos
+cd meus-gastos
+docker compose up -d --build --wait
+```
+
+- App em http://localhost:8000 — login `demo@meusgastos.test` / `password`, com contas e um mês de lançamentos.
+- E-mails (alertas de orçamento, convites da família) em http://localhost:8025 (Mailpit).
+- A mesma imagem roda o app (que aplica as migrations), a fila (`queue:work`) e o agendador (`schedule:work`, que gera as recorrências), escolhidos por `CONTAINER_ROLE`.
+
+Para usar a API, crie um token em **Tokens de API** (ou pela linha de comando: `docker compose exec app php artisan api:token demo@meusgastos.test --ability=accounts:read --days=30`) e chame, por exemplo:
+
+```bash
+curl -H "Authorization: Bearer <token>" http://localhost:8000/api/v1/accounts
+```
+
+A especificação completa está em [`docs/openapi.json`](docs/openapi.json) (abre em qualquer visualizador OpenAPI, como o Swagger Editor).
+
+### Sem Docker
+
 Requisitos: PHP 8.3+, Composer, Node 22+ e PostgreSQL.
 
 ```bash
@@ -65,6 +137,8 @@ php artisan db:seed             # opcional: login demo@meusgastos.test / passwor
 composer dev                    # servidor + Vite em http://localhost:8000
 ```
 
+Fora do Docker, rode também `php artisan queue:work` (alertas, convites e sincronização bancária) e `php artisan schedule:work` (recorrências geradas todo dia).
+
 ## Qualidade
 
 ```bash
@@ -73,7 +147,7 @@ composer analyse      # Larastan nível 6
 composer lint:check   # Pint
 ```
 
-Os testes rodam em SQLite em memória por padrão; no CI rodam contra PostgreSQL 16.
+Os testes rodam contra PostgreSQL (o banco de `meus_gastos_test`, configurado no `phpunit.xml`), porque parte das regras mora no banco — CHECKs e índices únicos que seguram duplicidade e concorrência. No CI, o mesmo conjunto roda em PHP 8.3 e 8.4, e um job sobe a stack Docker e testa o app e a API de ponta a ponta.
 
 ## Licença
 

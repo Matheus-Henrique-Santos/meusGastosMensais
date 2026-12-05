@@ -1,0 +1,82 @@
+<?php
+
+namespace App\Models;
+
+use App\Casts\AsMoney;
+use App\Enums\TransactionType;
+use App\Support\Money;
+use Database\Factories\TransactionFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
+
+/**
+ * One movement of money in one account. Writes go through App\Finance\Ledger, which
+ * keeps the sign, the category kind and both legs of a transfer consistent.
+ *
+ * @property int $id
+ * @property int $user_id
+ * @property int $account_id
+ * @property int|null $category_id
+ * @property TransactionType $type
+ * @property Money $amount
+ * @property Carbon $occurred_on
+ * @property string $description
+ * @property bool $paid
+ * @property string|null $transfer_id
+ * @property Carbon $created_at
+ * @property Carbon $updated_at
+ * @property-read User $user
+ * @property-read Account $account
+ * @property-read Category|null $category
+ */
+class Transaction extends Model
+{
+    /** @use HasFactory<TransactionFactory> */
+    use HasFactory;
+
+    protected $fillable = ['type', 'amount', 'occurred_on', 'description', 'paid'];
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /**
+     * @return BelongsTo<Account, $this>
+     */
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(Account::class);
+    }
+
+    /**
+     * @return BelongsTo<Category, $this>
+     */
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    public function isTransfer(): bool
+    {
+        return $this->type === TransactionType::Transfer;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function casts(): array
+    {
+        return [
+            'type' => TransactionType::class,
+            'amount' => AsMoney::class,
+            'occurred_on' => 'date',
+            'paid' => 'boolean',
+        ];
+    }
+}

@@ -21,5 +21,7 @@ final readonly class Entry
         public ?int $categoryId = null,
         public bool $paid = true,
         public ?int $toAccountId = null,
+        /** Transfers into a credit card: the invoice being paid (null picks one). */
+        public ?int $invoiceId = null,
     ) {}
 }

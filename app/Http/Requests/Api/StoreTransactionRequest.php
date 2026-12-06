@@ -31,6 +31,7 @@ class StoreTransactionRequest extends FormRequest
             'to_account_id' => ['required_if:type,'.TransactionType::Transfer->value, 'nullable', 'integer'],
             'category_id' => ['nullable', 'integer', 'prohibited_if:type,'.TransactionType::Transfer->value],
             'paid' => ['sometimes', 'boolean'],
+            'invoice_id' => ['nullable', 'integer', 'prohibited_unless:type,'.TransactionType::Transfer->value],
         ];
     }
 
@@ -47,6 +48,7 @@ class StoreTransactionRequest extends FormRequest
             categoryId: $this->filled('category_id') ? $this->integer('category_id') : null,
             paid: $this->boolean('paid', true),
             toAccountId: $type === TransactionType::Transfer ? $this->integer('to_account_id') : null,
+            invoiceId: $type === TransactionType::Transfer && $this->filled('invoice_id') ? $this->integer('invoice_id') : null,
         );
     }
 }

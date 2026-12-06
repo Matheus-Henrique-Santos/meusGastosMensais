@@ -4,10 +4,12 @@ namespace App\Livewire\Transactions;
 
 use App\Enums\TransactionType;
 use App\Finance\AccountBalances;
+use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
 use App\Finance\MonthlySummary;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\TransactionForm;
+use App\Models\Account;
 use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\User;
@@ -104,16 +106,31 @@ class TransactionList extends Component
     }
 
     /**
-     * Cancels the instalments of a card purchase that were not billed yet.
+     * Refunds a card purchase in instalments: unbilled ones are cancelled, billed ones
+     * come back as a credit on the open invoice.
      */
     public function refund(int $id, Ledger $ledger): void
     {
         $transaction = $this->findAuthorized($id, 'delete');
-        $removed = $ledger->refundInstallments($transaction);
+        $refund = $ledger->refundInstallments($transaction);
 
-        $removed === 0
-            ? $this->complain('Nenhuma parcela a cancelar: todas já foram faturadas.')
-            : $this->say(($removed === 1 ? '1 parcela futura cancelada' : "{$removed} parcelas futuras canceladas").'; as já faturadas continuam na fatura.');
+        if ($refund->changedNothing()) {
+            $this->complain('Esta compra já foi estornada.');
+
+            return;
+        }
+
+        $parts = [];
+
+        if ($refund->cancelled > 0) {
+            $parts[] = $refund->cancelled === 1 ? '1 parcela futura cancelada' : "{$refund->cancelled} parcelas futuras canceladas";
+        }
+
+        if ($refund->invoice !== null) {
+            $parts[] = $refund->credited->format().' creditados na fatura de '.$refund->invoice->reference_month->format('m/Y');
+        }
+
+        $this->say('Compra estornada: '.implode('; ', $parts).'.');
     }
 
     public function delete(int $id, Ledger $ledger): void
@@ -138,6 +155,10 @@ class TransactionList extends Component
     {
         if ($key === 'type') {
             $this->form->categoryId = '';
+        }
+
+        if ($key === 'toAccountId' || $key === 'type') {
+            $this->form->invoiceId = '';
         }
     }
 
@@ -171,6 +192,7 @@ class TransactionList extends Component
             'categories' => $categories,
             'total' => array_reduce($accounts->reject->isArchived()->all(), fn (Money $sum, $account) => $sum->add($balanceByAccount[$account->id]), Money::zero()),
             'types' => TransactionType::cases(),
+            'paidInvoices' => $this->payableInvoices($accounts->firstWhere('id', (int) $this->form->toAccountId)),
             'canSplit' => $this->form->transaction === null && $this->form->type === TransactionType::Expense->value && $selected?->billingCycle() !== null,
         ]);
     }
@@ -212,6 +234,24 @@ class TransactionList extends Component
             Money::fromCents((int) $row->expenses),
             (int) $row->pending,
         );
+    }
+
+    /**
+     * Invoices a transfer into a credit card can pay: the ones still owing plus the one it
+     * already pays when editing. Empty when the destination is not a card.
+     *
+     * @return list<InvoiceSummary>
+     */
+    private function payableInvoices(?Account $to): array
+    {
+        if ($this->form->type !== TransactionType::Transfer->value || $to?->billingCycle() === null) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            InvoiceSummary::forCard($to),
+            fn (InvoiceSummary $summary): bool => ! $summary->remaining()->isZero() || (string) $summary->invoice->id === $this->form->invoiceId,
+        ));
     }
 
     private function monthStart(): CarbonImmutable

@@ -54,6 +54,10 @@ class Ledger
             throw InvalidEntry::installmentLocked();
         }
 
+        if ($existing?->isRefundCredit()) {
+            throw InvalidEntry::refundLocked();
+        }
+
         $transaction = DB::transaction(fn (): Transaction => $entry->type === TransactionType::Transfer
             ? $this->writeTransfer($user, $entry, $existing, $actor ?? $user)
             : $this->writeSingle($user, $entry, $existing, $actor ?? $user));
@@ -250,20 +254,65 @@ class Ledger
     }
 
     /**
-     * Cancels the instalments of a purchase that have not been billed yet (those on
-     * invoices still open or in the future). Billed ones stay, as on the bank statement.
-     * Returns how many were removed.
+     * Refunds a card purchase made in instalments, as card issuers do: instalments not
+     * billed yet (on invoices still open or in the future) are cancelled, and the ones
+     * already billed come back as one credit on the invoice open today, in the purchase's
+     * category so budgets and reports see the money returned. Running it again for the
+     * same purchase changes nothing.
      */
-    public function refundInstallments(Transaction $transaction): int
+    public function refundInstallments(Transaction $transaction): Refund
     {
         if (! $transaction->isInstallment()) {
-            return 0;
+            return new Refund(0, Money::zero());
         }
 
-        return Transaction::query()
-            ->where('installment_group', $transaction->installment_group)
-            ->whereHas('invoice', fn ($query) => $query->whereDate('closing_on', '>', CarbonImmutable::today()))
-            ->delete();
+        return DB::transaction(function () use ($transaction): Refund {
+            $group = (string) $transaction->installment_group;
+            $today = CarbonImmutable::today();
+
+            // Two refunds of the same purchase at once wait for each other here.
+            Transaction::query()->where('installment_group', $group)->lockForUpdate()->pluck('id');
+
+            $cancelled = Transaction::query()
+                ->where('installment_group', $group)
+                ->whereHas('invoice', fn ($query) => $query->whereDate('closing_on', '>', $today))
+                ->delete();
+
+            if (Transaction::query()->where('refund_of', $group)->exists()) {
+                return new Refund($cancelled, Money::zero());
+            }
+
+            $billed = Transaction::query()->where('installment_group', $group)->orderBy('installment_number')->get();
+
+            if ($billed->isEmpty()) {
+                return new Refund($cancelled, Money::zero());
+            }
+
+            /** @var Transaction $first */
+            $first = $billed->first();
+            $card = Account::query()->findOrFail($first->account_id);
+            $cycle = $card->billingCycle() ?? throw InvalidEntry::notACreditCard();
+            $credit = Money::fromCents(-(int) $billed->sum(fn (Transaction $t): int => $t->amount->cents));
+            $base = (string) preg_replace('/ \(\d+\/\d+\)$/', '', $first->description);
+
+            $refund = new Transaction;
+            $refund->user()->associate($first->user_id);
+            $refund->created_by = $first->user_id;
+            $refund->account()->associate($card);
+            $refund->category()->associate($first->category_id);
+            $refund->invoice()->associate($this->invoice($card, $cycle, $cycle->invoiceMonthFor($today)));
+            $refund->forceFill(['refund_of' => $group]);
+            $refund->fill([
+                // An expense with a positive amount: it lowers the invoice and the month's spending.
+                'type' => TransactionType::Expense,
+                'amount' => $credit,
+                'occurred_on' => $today,
+                'description' => mb_substr('Estorno: '.$base, 0, 140),
+                'paid' => true,
+            ])->save();
+
+            return new Refund($cancelled, $credit, $refund->invoice);
+        });
     }
 
     /**
@@ -280,22 +329,16 @@ class Ledger
             throw InvalidEntry::notAnInvoiceAccount();
         }
 
-        return DB::transaction(function () use ($user, $invoice, $entry): Transaction {
-            $out = $this->save($user, new Entry(
-                type: TransactionType::Transfer,
-                amount: $entry->amount,
-                occurredOn: $entry->occurredOn,
-                description: $entry->description,
-                accountId: $entry->accountId,
-                paid: true,
-                toAccountId: $invoice->account_id,
-            ));
-
-            [, $in] = $this->legs($out);
-            $in->invoice()->associate($invoice)->save();
-
-            return $out;
-        });
+        return $this->save($user, new Entry(
+            type: TransactionType::Transfer,
+            amount: $entry->amount,
+            occurredOn: $entry->occurredOn,
+            description: $entry->description,
+            accountId: $entry->accountId,
+            paid: true,
+            toAccountId: $invoice->account_id,
+            invoiceId: $invoice->id,
+        ));
     }
 
     public function delete(Transaction $transaction): void
@@ -408,6 +451,7 @@ class Ledger
 
         $from = $this->account($user, $entry->accountId, 'accountId', $out->exists ? $out->account_id : null);
         $to = $this->account($user, $entry->toAccountId, 'toAccountId', $in->exists ? $in->account_id : null);
+        $invoice = $this->paymentInvoice($to, $entry, $in);
         $transferId = $existing->transfer_id ?? (string) Str::uuid();
 
         foreach ([$out, $in] as $leg) {
@@ -417,17 +461,57 @@ class Ledger
         }
 
         $this->writeLeg($out, $user, $from, $entry->amount->negate(), $entry, $transferId);
-        $this->writeLeg($in, $user, $to, $entry->amount, $entry, $transferId);
+        $this->writeLeg($in, $user, $to, $entry->amount, $entry, $transferId, $invoice);
 
         return $out;
     }
 
-    private function writeLeg(Transaction $leg, User $user, Account $account, Money $amount, Entry $entry, string $transferId): void
+    /**
+     * Money going into a credit card pays one of its invoices, so the invoice shows as
+     * paid. The one chosen, else the one it already pays, else the oldest invoice closed
+     * by the payment date that still has something to pay, else the invoice open on
+     * that date (paying ahead). Null when the destination is not a card.
+     */
+    private function paymentInvoice(Account $to, Entry $entry, Transaction $in): ?CreditCardInvoice
+    {
+        $cycle = $to->billingCycle();
+
+        if ($cycle === null) {
+            if ($entry->invoiceId !== null) {
+                throw InvalidEntry::unknownInvoice();
+            }
+
+            return null;
+        }
+
+        if ($entry->invoiceId !== null) {
+            return CreditCardInvoice::query()->where('account_id', $to->id)->find($entry->invoiceId)
+                ?? throw InvalidEntry::unknownInvoice();
+        }
+
+        if ($in->exists && $in->account_id === $to->id && $in->invoice_id !== null) {
+            return CreditCardInvoice::query()->find($in->invoice_id);
+        }
+
+        foreach (InvoiceSummary::forCard($to) as $summary) {
+            if ($summary->invoice->closing_on->lte($entry->occurredOn) && ! $summary->remaining()->isZero()) {
+                return $summary->invoice;
+            }
+        }
+
+        return $this->invoice($to, $cycle, $cycle->invoiceMonthFor($entry->occurredOn));
+    }
+
+    private function writeLeg(Transaction $leg, User $user, Account $account, Money $amount, Entry $entry, string $transferId, ?CreditCardInvoice $invoice = null): void
     {
         // An invoice payment leg moved to another account no longer pays that card's invoice.
         if ($leg->invoice_id !== null
             && (int) CreditCardInvoice::query()->whereKey($leg->invoice_id)->value('account_id') !== $account->id) {
             $leg->invoice()->dissociate();
+        }
+
+        if ($invoice !== null) {
+            $leg->invoice()->associate($invoice);
         }
 
         $leg->user()->associate($user);

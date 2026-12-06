@@ -37,6 +37,9 @@ class TransactionForm extends Form
 
     public string $categoryId = '';
 
+    /** Transfers into a credit card: the invoice paid; empty picks one. */
+    public string $invoiceId = '';
+
     public bool $paid = true;
 
     /** Credit card purchases only. */
@@ -58,8 +61,10 @@ class TransactionForm extends Form
             [$out, $in] = $ledger->legs($transaction);
             $transaction = $out;
             $this->toAccountId = (string) $in->account_id;
+            $this->invoiceId = (string) $in->invoice_id;
         } else {
             $this->toAccountId = '';
+            $this->invoiceId = '';
         }
 
         $this->transaction = $transaction;
@@ -102,6 +107,7 @@ class TransactionForm extends Form
                 categoryId: $type !== TransactionType::Transfer && $this->categoryId !== '' ? (int) $this->categoryId : null,
                 paid: $this->paid,
                 toAccountId: $type === TransactionType::Transfer && $this->toAccountId !== '' ? (int) $this->toAccountId : null,
+                invoiceId: $type === TransactionType::Transfer && $this->invoiceId !== '' ? (int) $this->invoiceId : null,
             ), $this->transaction);
         } catch (InvalidEntry $e) {
             throw ValidationException::withMessages(["form.{$e->field}" => $e->getMessage()]);
@@ -121,6 +127,7 @@ class TransactionForm extends Form
             'accountId' => ['required', 'integer'],
             'toAccountId' => [Rule::requiredIf($this->type === TransactionType::Transfer->value), 'nullable', 'integer'],
             'categoryId' => ['nullable', 'integer'],
+            'invoiceId' => ['nullable', 'integer'],
             'paid' => ['boolean'],
             'installments' => ['required', 'integer', 'between:1,'.Ledger::MAX_INSTALLMENTS],
         ];
@@ -140,6 +147,7 @@ class TransactionForm extends Form
             'accountId.*' => 'Escolha a conta.',
             'toAccountId.*' => 'Escolha a conta de destino.',
             'categoryId.*' => 'Escolha uma categoria válida.',
+            'invoiceId.*' => 'Escolha uma fatura válida.',
             'installments.*' => 'Escolha de 1 a '.Ledger::MAX_INSTALLMENTS.' parcelas.',
         ];
     }

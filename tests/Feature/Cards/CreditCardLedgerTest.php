@@ -111,9 +111,60 @@ it('derives invoice totals, payments and status', function () {
 it('refunds only the instalments not billed yet', function () {
     $rows = ($this->buy)('600,00', '2026-11-20', 6); // Dec (closed on the 3rd) … May
 
-    expect($this->ledger->refundInstallments($rows[2]))->toBe(5);
+    expect($this->ledger->refundInstallments($rows[2])->cancelled)->toBe(5);
 
     expect(Transaction::query()->where('installment_group', $rows[0]->installment_group)->pluck('description')->all())->toBe(['Fone (1/6)']);
+});
+
+it('credits the billed instalments of a refunded purchase on the open invoice, to the cent, once', function () {
+    // 100,01 in 5 → 20,01 + 4 × 20,00 on the Nov and Dec invoices (closed), then Jan, Feb, Mar.
+    $rows = ($this->buy)('100,01', '2026-10-05', 5);
+
+    $refund = $this->ledger->refundInstallments($rows[0]);
+
+    expect($refund->cancelled)->toBe(3)
+        ->and($refund->credited->cents)->toBe(2001 + 2000)
+        ->and($refund->invoice?->reference_month->toDateString())->toBe('2027-01-01');
+
+    $credit = Transaction::query()->whereNotNull('refund_of')->sole();
+    expect([$credit->type, $credit->amount->cents, $credit->category_id, $credit->description, $credit->occurred_on->toDateString(), $credit->isInstallment()])
+        ->toBe([TransactionType::Expense, 4001, $this->category->id, 'Estorno: Fone', '2026-12-05', false]);
+
+    $again = $this->ledger->refundInstallments($rows[1]->fresh());
+    expect($again->changedNothing())->toBeTrue()
+        ->and(Transaction::query()->whereNotNull('refund_of')->count())->toBe(1);
+
+    // Purchase plus credit nets to what is left on the card: nothing.
+    expect(app(AccountBalances::class)->for($this->user)[$this->card->id]->cents)->toBe(0);
+});
+
+it('cancels without crediting when nothing of the purchase was billed', function () {
+    $rows = ($this->buy)('90,00', '2026-12-04', 3);
+
+    $refund = $this->ledger->refundInstallments($rows[0]);
+
+    expect([$refund->cancelled, $refund->credited->cents, $refund->invoice])->toBe([3, 0, null])
+        ->and(Transaction::query()->count())->toBe(0);
+});
+
+it('links a plain transfer into the card to the oldest invoice still owing, or the open one', function () {
+    ($this->buy)('80,00', '2026-11-20'); // December, closed
+    $transfer = fn (string $amount, ?int $invoiceId = null, ?int $to = null) => $this->ledger->save($this->user, new Entry(
+        TransactionType::Transfer, Money::parse($amount), CarbonImmutable::today(), 'Pagamento', $this->checking->id,
+        toAccountId: $to ?? $this->card->id, invoiceId: $invoiceId,
+    ));
+
+    [, $in] = $this->ledger->legs($transfer('80,00'));
+    expect($in->invoice->reference_month->toDateString())->toBe('2026-12-01');
+
+    [, $ahead] = $this->ledger->legs($transfer('5,00'));
+    expect($ahead->invoice->reference_month->toDateString())->toBe('2027-01-01');
+
+    $other = Account::factory()->for($this->user)->creditCard(closingDay: 10, dueDay: 20, limit: '100,00')->create();
+    $savings = Account::factory()->for($this->user)->create();
+
+    expect(fn () => $transfer('1,00', $ahead->invoice_id, $other->id))->toThrow(InvalidEntry::class, 'fatura do cartão de destino')
+        ->and(fn () => $transfer('1,00', $ahead->invoice_id, $savings->id))->toThrow(InvalidEntry::class, 'fatura do cartão de destino');
 });
 
 it('keeps instalments from being edited or deleted one by one', function () {

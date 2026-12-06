@@ -153,9 +153,9 @@
                                 <div class="-mb-1 flex w-full shrink-0 justify-end gap-1 sm:mb-0 sm:w-auto" data-actions>
                                     @if ($transaction->isInstallment())
                                         <button type="button" wire:click="refund({{ $transaction->id }})" aria-label="Estornar {{ $transaction->description }}"
-                                                wire:confirm="Estornar a compra? As parcelas ainda não faturadas serão canceladas."
+                                                wire:confirm="Estornar a compra? As parcelas ainda não faturadas serão canceladas e as já faturadas voltam como crédito na fatura aberta."
                                                 class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Estornar</button>
-                                    @else
+                                    @elseif (! $transaction->isRefundCredit())
                                         <button type="button" wire:click="edit({{ $transaction->id }})" aria-label="Editar {{ $transaction->description }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
                                     @endif
                                     @unless ($transaction->isTransfer())
@@ -244,7 +244,7 @@
                     @if ($form->type === 'transfer')
                         <div>
                             <label for="transaction-to-account" class="field-label">Entra em</label>
-                            <select id="transaction-to-account" wire:model="form.toAccountId" class="field-input" @invalid('form.toAccountId')>
+                            <select id="transaction-to-account" wire:model.live="form.toAccountId" class="field-input" @invalid('form.toAccountId')>
                                 <option value="">Escolha…</option>
                                 @foreach ($accounts as $account)
                                     @if (! $account->isArchived() || (string) $account->id === $form->toAccountId)
@@ -256,6 +256,23 @@
                         </div>
                     @endif
                 </div>
+
+                @if ($paidInvoices !== [])
+                    <div>
+                        <label for="transaction-invoice" class="field-label">Fatura paga</label>
+                        <select id="transaction-invoice" wire:model="form.invoiceId" class="field-input" @invalid('form.invoiceId')
+                                aria-describedby="transaction-invoice-hint">
+                            <option value="">Automática (a mais antiga ainda a pagar)</option>
+                            @foreach ($paidInvoices as $invoice)
+                                <option value="{{ $invoice->invoice->id }}">
+                                    {{ $invoice->invoice->reference_month->format('m/Y') }} · {{ $invoice->status()->label() }} · falta {{ $invoice->remaining()->format() }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <p id="transaction-invoice-hint" class="mt-1 text-xs text-ink-500">Dinheiro que entra no cartão abate uma fatura.</p>
+                        @error('form.invoiceId') <p id="{{ \App\Support\FieldError::id('form.invoiceId') }}" class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                @endif
 
                 @if ($form->type !== 'transfer')
                     <div>

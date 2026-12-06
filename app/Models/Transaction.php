@@ -33,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $installment_group
  * @property int|null $installment_number
  * @property int|null $installment_count
+ * @property string|null $refund_of
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read User $user
@@ -112,6 +113,12 @@ class Transaction extends Model
     public function isInstallment(): bool
     {
         return $this->installment_group !== null;
+    }
+
+    /** The credit written when an instalment purchase was refunded. */
+    public function isRefundCredit(): bool
+    {
+        return $this->refund_of !== null;
     }
 
     public function isTransfer(): bool

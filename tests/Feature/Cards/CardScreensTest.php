@@ -3,6 +3,8 @@
 use App\Enums\AccountType;
 use App\Enums\TransactionType;
 use App\Finance\Entry;
+use App\Finance\InvoiceStatus;
+use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
 use App\Livewire\Accounts\AccountManager;
 use App\Livewire\Cards\CardInvoices;
@@ -88,11 +90,72 @@ it('refunds a purchase from the list instead of editing or deleting one instalme
         ->assertSee('Notebook (1/3)')
         ->assertSee('Estornar')
         ->call('delete', Transaction::query()->where('installment_number', 1)->value('id'))
-        ->assertSet('notice', '2 parcelas futuras canceladas; as já faturadas continuam na fatura.')
+        ->assertSet('notice', 'Compra estornada: 2 parcelas futuras canceladas; R$ 100,00 creditados na fatura de 01/2027.')
         ->call('refund', Transaction::query()->where('installment_number', 1)->value('id'))
-        ->assertSet('problem', 'Nenhuma parcela a cancelar: todas já foram faturadas.');
+        ->assertSet('problem', 'Esta compra já foi estornada.');
 
-    expect(Transaction::query()->count())->toBe(1);
+    expect(Transaction::query()->count())->toBe(2)
+        ->and(Transaction::query()->whereNotNull('refund_of')->sole()->description)->toBe('Estorno: Notebook');
+});
+
+it('hides edit on a refund credit and refuses to change it', function () {
+    [$first] = cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3);
+    app(Ledger::class)->refundInstallments($first);
+    $credit = Transaction::query()->whereNotNull('refund_of')->sole();
+
+    Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->assertSee('Estorno: Notebook')
+        ->assertDontSee('aria-label="Editar Estorno: Notebook"', false);
+
+    expect(fn () => app(Ledger::class)->save($this->user, new Entry(TransactionType::Expense, Money::parse('1,00'), CarbonImmutable::today(), 'x', $this->card->id), $credit))
+        ->toThrow(\App\Finance\InvalidEntry::class, 'estorno não é editado');
+});
+
+it('pays an invoice from the common transfer modal, linked to the invoice picked or the oldest one owing', function () {
+    cardPurchase($this->user, $this->card, '150,00', '2026-11-20', 1); // December invoice, closed on the 3rd
+    cardPurchase($this->user, $this->card, '40,00', '2026-12-04', 1);  // January invoice, open
+
+    $component = Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->call('create')
+        ->set('form.type', TransactionType::Transfer->value)
+        ->set('form.accountId', (string) $this->checking->id)
+        ->set('form.toAccountId', (string) $this->card->id)
+        ->assertSee('Fatura paga')
+        ->assertSee('12/2026 · Fechada · falta R$ 150,00')
+        ->assertSee('01/2027 · Aberta · falta R$ 40,00')
+        ->set('form.description', 'Pagamento cartão')
+        ->set('form.amount', '150,00')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $summaries = collect(InvoiceSummary::forCard($this->card))->keyBy(fn (InvoiceSummary $s) => $s->invoice->reference_month->format('Y-m'));
+    expect($summaries['2026-12']->status())->toBe(InvoiceStatus::Paid)
+        ->and($summaries['2027-01']->paid->cents)->toBe(0);
+
+    $january = $summaries['2027-01']->invoice;
+    $component->call('create')
+        ->set('form.type', TransactionType::Transfer->value)
+        ->set('form.accountId', (string) $this->checking->id)
+        ->set('form.toAccountId', (string) $this->card->id)
+        ->assertDontSee('12/2026 · Paga')
+        ->set('form.invoiceId', (string) $january->id)
+        ->set('form.description', 'Adiantamento')
+        ->set('form.amount', '10,00')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(collect(InvoiceSummary::forCard($this->card))->last()->paid->cents)->toBe(1000);
+});
+
+it('does not offer invoices for a transfer into an account that is not a card', function () {
+    $savings = Account::factory()->for($this->user)->create(['name' => 'Poupança']);
+
+    Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->call('create')
+        ->set('form.type', TransactionType::Transfer->value)
+        ->set('form.accountId', (string) $this->checking->id)
+        ->set('form.toAccountId', (string) $savings->id)
+        ->assertDontSee('Fatura paga');
 });
 
 it('shows the invoices of the card with totals, status and the limit', function () {

@@ -884,6 +884,13 @@
           "paid": {
             "type": "boolean",
             "default": true
+          },
+          "invoice_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Só em transferências para cartão de crédito: a fatura paga. Se omitido, abate a fatura fechada mais antiga ainda a pagar ou, sem nenhuma, a fatura aberta na data"
           }
         }
       },

@@ -100,6 +100,7 @@ class TransactionController extends ApiController
                 'toAccountId' => 'to_account_id',
                 'categoryId' => 'category_id',
                 'amount' => 'amount',
+                'invoiceId' => 'invoice_id',
                 default => 'type',
             } => $e->getMessage()]);
         }

@@ -79,4 +79,14 @@ final class InvalidEntry extends DomainException
     {
         return new self('Pague a fatura a partir de outra conta sua.', 'accountId');
     }
+
+    public static function unknownInvoice(): self
+    {
+        return new self('Escolha uma fatura do cartão de destino.', 'invoiceId');
+    }
+
+    public static function refundLocked(): self
+    {
+        return new self('Um estorno não é editado: exclua-o e estorne a compra de novo.', 'amount');
+    }
 }

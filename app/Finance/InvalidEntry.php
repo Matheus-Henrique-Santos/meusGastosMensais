@@ -85,6 +85,11 @@ final class InvalidEntry extends DomainException
         return new self('Escolha uma fatura do cartão de destino.', 'invoiceId');
     }
 
+    public static function invoiceAlreadyPaid(): self
+    {
+        return new self('Esta fatura já está paga. Escolha outra fatura ou deixe o pagamento ir para a próxima.', 'invoiceId');
+    }
+
     public static function refundLocked(): self
     {
         return new self('Um estorno não é editado: exclua-o e estorne a compra de novo.', 'amount');

@@ -485,8 +485,18 @@ class Ledger
         }
 
         if ($entry->invoiceId !== null) {
-            return CreditCardInvoice::query()->where('account_id', $to->id)->find($entry->invoiceId)
+            $chosen = CreditCardInvoice::query()->where('account_id', $to->id)->find($entry->invoiceId)
                 ?? throw InvalidEntry::unknownInvoice();
+
+            // A new payment (or one moved here) cannot go to an invoice with nothing left
+            // to pay; editing the payment that already settles it is fine.
+            $alreadyPaysIt = $in->exists && $in->invoice_id === $chosen->id;
+
+            if (! $alreadyPaysIt && $this->isSettled($to, $chosen)) {
+                throw InvalidEntry::invoiceAlreadyPaid();
+            }
+
+            return $chosen;
         }
 
         if ($in->exists && $in->account_id === $to->id && $in->invoice_id !== null) {
@@ -500,6 +510,18 @@ class Ledger
         }
 
         return $this->invoice($to, $cycle, $cycle->invoiceMonthFor($entry->occurredOn));
+    }
+
+    /** Closed and with nothing left to pay, the credit carried from earlier invoices included. */
+    private function isSettled(Account $card, CreditCardInvoice $invoice): bool
+    {
+        foreach (InvoiceSummary::forCard($card) as $summary) {
+            if ($summary->invoice->is($invoice)) {
+                return $summary->status() === InvoiceStatus::Paid;
+            }
+        }
+
+        return false;
     }
 
     private function writeLeg(Transaction $leg, User $user, Account $account, Money $amount, Entry $entry, string $transferId, ?CreditCardInvoice $invoice = null): void

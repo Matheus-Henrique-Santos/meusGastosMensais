@@ -227,3 +227,33 @@ it('limits each token to 60 requests a minute', function () {
 
     $this->withToken($token)->getJson('/api/v1/accounts')->assertTooManyRequests();
 });
+
+it('refuses through the API an invoice already paid or one from another person\'s card', function () {
+    $token = apiBearer($this->user, [ApiAbility::TransactionsWrite]);
+    $card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10, limit: '1.000,00')->create();
+    app(Ledger::class)->purchase($this->user, new Entry(TransactionType::Expense, Money::parse('50,00'), CarbonImmutable::parse('2026-11-20'), 'Fone', $card->id, $this->food->id));
+    $invoice = $card->invoices()->orderBy('reference_month')->firstOrFail(); // December, closed on the 3rd
+    $payment = [
+        'type' => 'transfer',
+        'amount' => 5000,
+        'occurred_on' => '2026-12-14',
+        'description' => 'Pagamento fatura',
+        'account_id' => $this->checking->id,
+        'to_account_id' => $card->id,
+        'invoice_id' => $invoice->id,
+    ];
+
+    $this->withToken($token)->postJson('/api/v1/transactions', $payment)->assertCreated();
+    $this->withToken($token)->postJson('/api/v1/transactions', $payment)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['invoice_id' => 'já está paga']);
+
+    $stranger = User::factory()->create();
+    $theirCard = Account::factory()->for($stranger)->creditCard(closingDay: 3, dueDay: 10, limit: '1.000,00')->create();
+    app(Ledger::class)->purchase($stranger, new Entry(TransactionType::Expense, Money::parse('50,00'), CarbonImmutable::parse('2026-11-20'), 'Fone', $theirCard->id));
+    $theirInvoice = $theirCard->invoices()->firstOrFail();
+
+    $this->withToken($token)->postJson('/api/v1/transactions', [...$payment, 'invoice_id' => $theirInvoice->id])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('invoice_id');
+});

@@ -285,3 +285,36 @@ it('keeps the invoice when an invoice payment is edited on the same card', funct
 
     expect($december->paid->format())->toBe('R$ 30,00');
 });
+
+it('refuses a payment pointed at an invoice already paid, but keeps editing the one that paid it', function () {
+    ($this->buy)('80,00', '2026-11-20'); // December, closed
+    [$december] = InvoiceSummary::forCard($this->card);
+
+    $payment = $this->ledger->payInvoice($this->user, $december->invoice, new Entry(TransactionType::Transfer, Money::parse('80,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id));
+
+    expect(fn () => $this->ledger->payInvoice($this->user, $december->invoice, new Entry(TransactionType::Transfer, Money::parse('10,00'), CarbonImmutable::today(), 'De novo', $this->checking->id)))
+        ->toThrow(InvalidEntry::class, 'já está paga');
+
+    // The payment that settles it can still be renamed (and pay more: the excess is credit).
+    $this->ledger->save($this->user, new Entry(
+        TransactionType::Transfer, Money::parse('90,00'), CarbonImmutable::today(), 'Pagamento da fatura', $this->checking->id,
+        toAccountId: $this->card->id, invoiceId: $december->invoice->id,
+    ), $payment);
+
+    [$december] = InvoiceSummary::forCard($this->card);
+    expect($december->paid->format())->toBe('R$ 90,00')
+        ->and($december->creditLeft()->format())->toBe('R$ 10,00')
+        ->and(Transaction::query()->whereNotNull('transfer_id')->count())->toBe(2);
+});
+
+it('accepts paying more than a closed invoice owes and carries the excess', function () {
+    ($this->buy)('80,00', '2026-11-20'); // December, closed
+    ($this->buy)('30,00', '2026-12-04'); // January, open
+    [$december] = InvoiceSummary::forCard($this->card);
+
+    $this->ledger->payInvoice($this->user, $december->invoice, new Entry(TransactionType::Transfer, Money::parse('100,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id));
+
+    [$december, $january] = InvoiceSummary::forCard($this->card);
+    expect([$december->status(), $january->carried->format(), $january->remaining()->format()])
+        ->toBe([InvoiceStatus::Paid, 'R$ 20,00', 'R$ 10,00']);
+});

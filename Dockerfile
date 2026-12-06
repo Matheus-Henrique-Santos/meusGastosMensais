@@ -14,7 +14,7 @@ COPY . .
 RUN composer dump-autoload --no-dev --no-scripts --optimize --classmap-authoritative
 
 # ---- Front-end: Tailwind scans the Blade views and Livewire classes -----------
-FROM node:22-alpine AS assets
+FROM node:25-alpine AS assets
 
 WORKDIR /app
 
@@ -27,7 +27,7 @@ COPY app/Livewire ./app/Livewire
 RUN npm run build
 
 # ---- Runtime: Apache + mod_php, one image for web, queue and scheduler --------
-FROM php:8.4-apache-bookworm
+FROM php:8.6-apache-bookworm
 
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 

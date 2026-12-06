@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Rules\ValidMoney;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Form;
@@ -45,12 +46,16 @@ class TransactionForm extends Form
     /** Credit card purchases only. */
     public string $installments = '1';
 
+    /** Renewed each time the form opens blank: a double submit records one entry. */
+    public string $submissionKey = '';
+
     public function blank(?int $accountId = null): void
     {
         $this->resetErrorBag();
         $this->reset();
         $this->occurredOn = CarbonImmutable::today()->toDateString();
         $this->accountId = (string) $accountId;
+        $this->submissionKey = (string) Str::uuid();
     }
 
     public function edit(Transaction $transaction, Ledger $ledger): void
@@ -108,6 +113,7 @@ class TransactionForm extends Form
                 paid: $this->paid,
                 toAccountId: $type === TransactionType::Transfer && $this->toAccountId !== '' ? (int) $this->toAccountId : null,
                 invoiceId: $type === TransactionType::Transfer && $this->invoiceId !== '' ? (int) $this->invoiceId : null,
+                submissionKey: $this->transaction === null && $this->submissionKey !== '' ? $this->submissionKey : null,
             ), $this->transaction);
         } catch (InvalidEntry $e) {
             throw ValidationException::withMessages(["form.{$e->field}" => $e->getMessage()]);

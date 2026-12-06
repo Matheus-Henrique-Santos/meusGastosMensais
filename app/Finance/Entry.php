@@ -23,5 +23,7 @@ final readonly class Entry
         public ?int $toAccountId = null,
         /** Transfers into a credit card: the invoice being paid (null picks one). */
         public ?int $invoiceId = null,
+        /** New entries from a form: the same key, sent again, returns the first entry. */
+        public ?string $submissionKey = null,
     ) {}
 }

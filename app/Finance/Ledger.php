@@ -15,6 +15,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
@@ -58,15 +59,40 @@ class Ledger
             throw InvalidEntry::refundLocked();
         }
 
-        $transaction = DB::transaction(fn (): Transaction => $entry->type === TransactionType::Transfer
-            ? $this->writeTransfer($user, $entry, $existing, $actor ?? $user)
-            : $this->writeSingle($user, $entry, $existing, $actor ?? $user));
+        $key = $existing === null ? $entry->submissionKey : null;
+
+        if ($key !== null && ($submitted = $this->submitted($user, $key)) !== null) {
+            return $submitted;
+        }
+
+        try {
+            $transaction = DB::transaction(function () use ($user, $entry, $existing, $actor, $key): Transaction {
+                $transaction = $entry->type === TransactionType::Transfer
+                    ? $this->writeTransfer($user, $entry, $existing, $actor ?? $user)
+                    : $this->writeSingle($user, $entry, $existing, $actor ?? $user);
+
+                if ($key !== null) {
+                    $transaction->forceFill(['submission_key' => $key])->save();
+                }
+
+                return $transaction;
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            // The same form sent twice at once: the other request recorded it.
+            return ($key !== null ? $this->submitted($user, $key) : null) ?? throw $e;
+        }
 
         if ($entry->type === TransactionType::Expense && $entry->paid) {
             $this->expensesRecorded($user->id, [$entry->occurredOn]);
         }
 
         return $transaction;
+    }
+
+    /** The entry a form submission already recorded (for a transfer: the leg leaving). */
+    private function submitted(User $user, string $key): ?Transaction
+    {
+        return Transaction::query()->where('user_id', $user->id)->where('submission_key', $key)->first();
     }
 
     /**
@@ -362,6 +388,7 @@ class Ledger
             paid: true,
             toAccountId: $invoice->account_id,
             invoiceId: $invoice->id,
+            submissionKey: $entry->submissionKey,
         ));
     }
 

@@ -310,3 +310,52 @@ it('keeps an old card payment without invoice unlinked when it is edited', funct
 
     expect($in->fresh()->invoice_id)->toBe($december->invoice->id);
 });
+
+it('records one invoice payment when the form is sent twice', function () {
+    cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3);
+
+    $component = Livewire::actingAs($this->user)->test(CardInvoices::class, ['accountId' => $this->card->id])
+        ->call('select', '2026-12')
+        ->call('openPayment')
+        ->set('payFrom', (string) $this->checking->id)
+        ->set('payAmount', '40,00');
+    $key = $component->get('payKey');
+
+    // Double click: the second request carries the same form (and key) as the first.
+    $component->call('pay')->assertHasNoErrors()
+        ->set('payFrom', (string) $this->checking->id)->set('payAmount', '40,00')->set('payKey', $key)
+        ->call('pay')->assertHasNoErrors();
+
+    expect(Transaction::query()->whereNotNull('transfer_id')->count())->toBe(2);
+    $component->assertSeeHtml('data-remaining>R$ 60,00<');
+
+    // Opening the form again is a new payment.
+    $component->call('openPayment')->set('payFrom', (string) $this->checking->id)->set('payAmount', '10,00')->call('pay');
+    expect($component->get('payKey'))->not->toBe($key)
+        ->and(Transaction::query()->whereNotNull('transfer_id')->count())->toBe(4);
+});
+
+it('records one transfer per submission key, and never for edits', function () {
+    $entry = fn (string $description, ?string $key) => new Entry(
+        TransactionType::Transfer, Money::parse('25,00'), CarbonImmutable::today(), $description, $this->checking->id,
+        toAccountId: $this->card->id, submissionKey: $key,
+    );
+
+    $first = app(Ledger::class)->save($this->user, $entry('Pagamento', 'form-1'));
+    $again = app(Ledger::class)->save($this->user, $entry('Pagamento', 'form-1'));
+    $other = app(Ledger::class)->save($this->user, $entry('Pagamento', 'form-2'));
+
+    expect($again->id)->toBe($first->id)
+        ->and($other->id)->not->toBe($first->id)
+        ->and(Transaction::query()->whereNotNull('transfer_id')->count())->toBe(4);
+
+    // Another person may use the same key: keys are per user.
+    $ana = User::factory()->create();
+    $anaChecking = Account::factory()->for($ana)->create();
+    $anaSavings = Account::factory()->for($ana)->create();
+    $theirs = app(Ledger::class)->save($ana, new Entry(TransactionType::Transfer, Money::parse('1,00'), CarbonImmutable::today(), 'x', $anaChecking->id, toAccountId: $anaSavings->id, submissionKey: 'form-1'));
+    expect($theirs->id)->not->toBe($first->id);
+
+    $edited = app(Ledger::class)->save($this->user, $entry('Pagamento corrigido', 'form-1'), $first);
+    expect($edited->fresh()->description)->toBe('Pagamento corrigido');
+});

@@ -18,6 +18,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -43,6 +44,9 @@ class CardInvoices extends Component
     public string $payAmount = '';
 
     public string $payOn = '';
+
+    /** One per opened payment form: paying twice by double click records one payment. */
+    public string $payKey = '';
 
     public function mount(int $accountId): void
     {
@@ -72,6 +76,7 @@ class CardInvoices extends Component
         $this->payFrom = '';
         $this->payAmount = $summary->remaining()->toInput();
         $this->payOn = CarbonImmutable::today()->toDateString();
+        $this->payKey = (string) Str::uuid();
         $this->showPayment = true;
     }
 
@@ -97,6 +102,7 @@ class CardInvoices extends Component
                 occurredOn: CarbonImmutable::createFromFormat('!Y-m-d', $this->payOn) ?: CarbonImmutable::today(),
                 description: 'Pagamento da fatura '.$summary->invoice->reference_month->format('m/Y'),
                 accountId: (int) $this->payFrom,
+                submissionKey: $this->payKey !== '' ? $this->payKey : null,
             ));
         } catch (InvalidEntry $e) {
             $this->addError($e->field === 'amount' ? 'payAmount' : 'payFrom', $e->getMessage());

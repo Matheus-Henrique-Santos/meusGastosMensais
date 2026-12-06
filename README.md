@@ -122,16 +122,23 @@ cd meus-gastos
 ./dev.sh
 ```
 
-- App em http://localhost:8000 — entre com o usuário **`Matheus`** e a senha **`123`** (ou `demo@meusgastos.test` / `password`). Os dois logins já têm contas, um cartão e um mês de lançamentos.
+| O quê | Onde |
+|---|---|
+| App | <http://localhost:8020> |
+| Login | **`Matheus`** / **`123`** (ou `demo@meusgastos.test` / `password`) |
+| E-mails (alertas de orçamento, convites da família) | <http://localhost:8045> (Mailpit) |
+| Parar | `docker compose down` (apagar o banco: `docker compose down -v`) |
+
+Cada projeto do portfólio tem portas próprias, para rodarem juntos na mesma máquina: Super Gestão 8010 (e-mails 8035), Meus Gastos 8020 (8045), Torque 8030 (8055) e ZenFisio 8040/8041 (8065). Para mudar, edite `APP_PORT` e `MAILPIT_PORT` no `.env`; os scripts avisam se a porta já estiver em uso. As portas ficam presas a `127.0.0.1` e o PostgreSQL não é publicado.
+
+- Os dois logins já têm contas, um cartão e um mês de lançamentos.
 - O login de desenvolvimento só é criado com `APP_ENV=local` (ou `DEV_SEED_USER=true`) e nunca em produção; o cadastro continua exigindo senha forte.
-- E-mails (alertas de orçamento, convites da família) em http://localhost:8025 (Mailpit).
-- Parar: `docker compose down` (apagar o banco: `docker compose down -v`).
 - A mesma imagem roda o app (que aplica as migrations), a fila (`queue:work`) e o agendador (`schedule:work`, que gera as recorrências), escolhidos por `CONTAINER_ROLE`. Sem os scripts: `docker compose up -d --build --wait`.
 
 Para usar a API, crie um token em **Tokens de API** (ou pela linha de comando: `docker compose exec app php artisan api:token demo@meusgastos.test --ability=accounts:read --days=30`) e chame, por exemplo:
 
 ```bash
-curl -H "Authorization: Bearer <token>" http://localhost:8000/api/v1/accounts
+curl -H "Authorization: Bearer <token>" http://localhost:8020/api/v1/accounts
 ```
 
 A especificação completa está em [`docs/openapi.json`](docs/openapi.json) (abre em qualquer visualizador OpenAPI, como o Swagger Editor).

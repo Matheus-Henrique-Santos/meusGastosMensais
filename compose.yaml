@@ -1,10 +1,14 @@
 # Local environment in one command:  ./dev.sh (WSL/Linux) or .\dev.ps1 (Windows),
 # or directly: docker compose up -d --build --wait
-#   app        http://localhost:8000   (login: Matheus / 123 or demo@meusgastos.test / password)
-#   mailpit    http://localhost:8025   (budget alerts and household invitations)
+#   app        http://localhost:8020   (login: Matheus / 123 or demo@meusgastos.test / password)
+#   mailpit    http://localhost:8045   (budget alerts and household invitations)
+# Ports are published on 127.0.0.1 only and chosen not to clash with the other
+# projects of this portfolio; change them with APP_PORT / MAILPIT_PORT in .env.
 #
 # The APP_KEY and webhook secret below are for this local stack only. Set your own
 # (php artisan key:generate --show) for anything else.
+
+name: meus-gastos
 
 x-app: &app
   build: .
@@ -14,7 +18,7 @@ x-app: &app
     APP_NAME: Meus Gastos
     APP_ENV: local
     APP_DEBUG: "true"
-    APP_URL: http://localhost:8000
+    APP_URL: http://localhost:${APP_PORT:-8020}
     APP_KEY: ${APP_KEY:-base64:bWV1cy1nYXN0b3MtbG9jYWwtb25seS1kby1ub3QtdXM=}
     APP_LOCALE: pt_BR
     APP_TIMEZONE: America/Sao_Paulo
@@ -43,7 +47,8 @@ services:
       CONTAINER_ROLE: app
       DEMO_SEED: ${DEMO_SEED:-true}
     ports:
-      - "8000:80"
+      # Bound to this machine only: the stack uses public demo credentials.
+      - "127.0.0.1:${APP_PORT:-8020}:80"
     depends_on:
       postgres:
         condition: service_healthy
@@ -87,7 +92,7 @@ services:
     image: axllent/mailpit:v1.27.0
     restart: unless-stopped
     ports:
-      - "8025:8025"
+      - "127.0.0.1:${MAILPIT_PORT:-8045}:8025"
 
 volumes:
   postgres-data:

@@ -13,7 +13,7 @@ export default defineConfig({
     expect: { timeout: 10_000 },
     reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
     use: {
-        baseURL: process.env.BASE_URL ?? 'http://localhost:8000',
+        baseURL: process.env.BASE_URL ?? 'http://localhost:8020',
         locale: 'pt-BR',
         timezoneId: 'America/Sao_Paulo',
         trace: 'retain-on-failure',

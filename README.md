@@ -127,7 +127,9 @@ cd meus-gastos
 | App | <http://localhost:8020> |
 | Login | **`Matheus`** / **`123`** (ou `demo@meusgastos.test` / `password`) |
 | E-mails (alertas de orçamento, convites da família) | <http://localhost:8045> (Mailpit) |
-| Parar | `docker compose down` (apagar o banco: `docker compose down -v`) |
+| Parar | `./dev.sh down` ou `.\dev.ps1 -Acao Down` (o banco é mantido) |
+
+Outros comandos: `./dev.sh status` (containers e se o app responde), `./dev.sh logs [serviço]`, `./dev.sh reset` (apaga o banco e recria os dados de exemplo; pede confirmação). No Windows: `.\dev.ps1 -Acao Status`, `-Acao Logs [-Servico queue]` e `-Acao Reset [-Sim]`. No WSL, mantenha o projeto dentro do Linux (ex.: `~/projetos`), não em `/mnt/c` — o script avisa, porque o Docker fica bem mais lento lá.
 
 Cada projeto do portfólio tem portas próprias, para rodarem juntos na mesma máquina: Super Gestão 8010 (e-mails 8035), Meus Gastos 8020 (8045), Torque 8030 (8055) e ZenFisio 8040/8041 (8065). Para mudar, edite `APP_PORT` e `MAILPIT_PORT` no `.env`; os scripts avisam se a porta já estiver em uso. As portas ficam presas a `127.0.0.1` e o PostgreSQL não é publicado.
 

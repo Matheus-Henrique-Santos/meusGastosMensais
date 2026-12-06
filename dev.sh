@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# Sobe o Meus Gastos localmente (WSL/Linux/macOS) com Docker: ./dev.sh
+# Meus Gastos local (WSL/Linux/macOS) com Docker, em um comando:
+#   ./dev.sh            sobe a stack (o mesmo que ./dev.sh up)
+#   ./dev.sh down       para a stack (o banco é mantido)
+#   ./dev.sh reset      apaga o banco e sobe de novo do zero (pede confirmação; -y pula)
+#   ./dev.sh logs       acompanha os logs (ex.: ./dev.sh logs queue)
+#   ./dev.sh status     mostra os containers e se o app responde
 # Pré-requisito: Docker com o plugin Compose v2 (Docker Desktop com WSL2 ou Docker Engine).
 # Portas: APP_PORT e MAILPIT_PORT no .env (padrão 8020 e 8045), ou na linha de comando:
 #   APP_PORT=9000 ./dev.sh
@@ -9,6 +14,18 @@ cd "$(dirname "$0")"
 
 fail() { echo "ERRO: $*" >&2; exit 1; }
 
+usage() {
+    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+ACTION="${1:-up}"
+[ $# -gt 0 ] && shift
+case "$ACTION" in
+    up | down | reset | logs | status) ;;
+    -h | --help | help) usage; exit 0 ;;
+    *) usage >&2; fail "Comando desconhecido: '$ACTION'." ;;
+esac
+
 command -v docker > /dev/null 2>&1 \
     || fail "Docker não encontrado. Instale o Docker Desktop (com integração WSL2) ou o Docker Engine."
 docker compose version > /dev/null 2>&1 \
@@ -17,6 +34,13 @@ docker info > /dev/null 2>&1 \
     || fail "O Docker não está rodando. Abra o Docker Desktop (ou 'sudo service docker start') e tente de novo."
 command -v curl > /dev/null 2>&1 \
     || fail "curl não encontrado. Instale com 'sudo apt install curl'."
+
+case "$PWD" in
+    /mnt/[a-z]/*)
+        echo "AVISO: o projeto está no disco do Windows ($PWD). No WSL o Docker fica bem mais lento assim;"
+        echo "       clone dentro do Linux (ex.: ~/projetos) para builds e páginas rápidas."
+        ;;
+esac
 
 if [ ! -f .env ]; then
     cp .env.example .env
@@ -35,34 +59,69 @@ export APP_PORT MAILPIT_PORT
 URL="http://localhost:$APP_PORT"
 
 port_in_use() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
+stack_running() { [ -n "$(docker compose ps --status running -q app 2> /dev/null)" ]; }
+app_answers() { curl -fsS "$URL/up" > /dev/null 2>&1; }
 
-# Se a stack deste projeto já está no ar, as portas são dela; senão precisam estar livres.
-if [ -z "$(docker compose ps --status running -q app 2> /dev/null)" ]; then
-    for port in "$APP_PORT" "$MAILPIT_PORT"; do
-        if port_in_use "$port"; then
-            owner=$(docker ps --filter "publish=$port" --format '{{.Names}}' | head -n 1)
-            who="por outro processo"
-            [ -n "$owner" ] && who="pelo container '$owner'"
-            fail "A porta $port está em uso $who. Pare quem está usando ou escolha outra porta no .env (APP_PORT / MAILPIT_PORT)."
-        fi
-    done
-fi
-
-echo "Subindo a stack (app, fila, agendador, PostgreSQL e Mailpit). A primeira vez demora alguns minutos..."
-docker compose up -d --build --wait --wait-timeout 600
-
-# O app migra e semeia ao subir; o healthcheck só fica verde depois disso.
-for _ in $(seq 1 60); do
-    if curl -fsS "$URL/up" > /dev/null 2>&1; then
-        echo
-        echo "Pronto: $URL"
-        echo "Login:  Matheus / 123   (ou demo@meusgastos.test / password)"
-        echo "E-mails: http://localhost:$MAILPIT_PORT"
-        echo "Parar:  docker compose down    (apagar o banco: docker compose down -v)"
-        exit 0
+up() {
+    # Se a stack deste projeto já está no ar, as portas são dela; senão precisam estar livres.
+    if ! stack_running; then
+        for port in "$APP_PORT" "$MAILPIT_PORT"; do
+            if port_in_use "$port"; then
+                owner=$(docker ps --filter "publish=$port" --format '{{.Names}}' | head -n 1)
+                who="por outro processo"
+                [ -n "$owner" ] && who="pelo container '$owner'"
+                fail "A porta $port está em uso $who. Pare quem está usando ou escolha outra porta no .env (APP_PORT / MAILPIT_PORT)."
+            fi
+        done
     fi
-    sleep 2
-done
 
-docker compose logs --tail=80 app >&2
-fail "O app não respondeu em $URL/up. Veja os logs acima."
+    echo "Subindo a stack (app, fila, agendador, PostgreSQL e Mailpit). A primeira vez demora alguns minutos..."
+    docker compose up -d --build --wait --wait-timeout 600
+
+    # O app migra e semeia ao subir; o healthcheck só fica verde depois disso.
+    for _ in $(seq 1 60); do
+        if app_answers; then
+            echo
+            echo "Pronto: $URL"
+            echo "Login:  Matheus / 123   (ou demo@meusgastos.test / password)"
+            echo "E-mails: http://localhost:$MAILPIT_PORT"
+            echo "Parar:  ./dev.sh down    (apagar o banco e recomeçar: ./dev.sh reset)"
+            return 0
+        fi
+        sleep 2
+    done
+
+    docker compose logs --tail=80 app >&2
+    fail "O app não respondeu em $URL/up. Veja os logs acima."
+}
+
+case "$ACTION" in
+    up)
+        up
+        ;;
+    down)
+        docker compose down
+        echo "Stack parada. O banco foi mantido; ./dev.sh sobe de novo."
+        ;;
+    reset)
+        if [ "${1:-}" != "-y" ] && [ "${1:-}" != "--yes" ]; then
+            printf 'Isso APAGA o banco local do Meus Gastos (volume do PostgreSQL) e recria os dados de exemplo. Continuar? [s/N] '
+            read -r answer || answer=""
+            case "$answer" in s | S | sim | SIM) ;; *) echo "Nada foi apagado."; exit 0 ;; esac
+        fi
+        docker compose down -v --remove-orphans
+        up
+        ;;
+    logs)
+        docker compose logs -f --tail=100 "$@"
+        ;;
+    status)
+        docker compose ps
+        if app_answers; then
+            echo "App respondendo em $URL"
+        else
+            echo "App não está respondendo em $URL (./dev.sh para subir)."
+            exit 1
+        fi
+        ;;
+esac

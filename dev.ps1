@@ -1,7 +1,19 @@
-# Sobe o Meus Gastos localmente no Windows com Docker Desktop (backend WSL2):
-#   powershell -ExecutionPolicy Bypass -File .\dev.ps1
+# Meus Gastos local no Windows com Docker Desktop (backend WSL2), em um comando:
+#   .\dev.ps1                 sobe a stack (o mesmo que -Acao Up)
+#   .\dev.ps1 -Acao Down      para a stack (o banco e mantido)
+#   .\dev.ps1 -Acao Reset     apaga o banco e sobe de novo do zero (pede confirmacao; -Sim pula)
+#   .\dev.ps1 -Acao Logs      acompanha os logs (ex.: -Acao Logs -Servico queue)
+#   .\dev.ps1 -Acao Status    mostra os containers e se o app responde
+# Se o PowerShell bloquear scripts: powershell -ExecutionPolicy Bypass -File .\dev.ps1
 # Portas: APP_PORT e MAILPIT_PORT no .env (padrao 8020 e 8045), ou antes de rodar:
 #   $env:APP_PORT = '9000'; .\dev.ps1
+param(
+    [ValidateSet('Up', 'Down', 'Reset', 'Logs', 'Status')]
+    [string] $Acao = 'Up',
+    [string] $Servico,
+    [switch] $Sim
+)
+
 $ErrorActionPreference = 'Stop'
 Set-Location -Path $PSScriptRoot
 
@@ -39,6 +51,52 @@ function Test-PortInUse([int] $Port) {
     }
 }
 
+function Test-AppAnswer {
+    try {
+        Invoke-WebRequest -Uri "$Url/up" -UseBasicParsing -TimeoutSec 5 | Out-Null
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Start-Stack {
+    # Se a stack deste projeto ja esta no ar, as portas sao dela; senao precisam estar livres.
+    $running = docker compose ps --status running -q app 2> $null
+    if (-not $running) {
+        foreach ($port in @($AppPort, $MailPort)) {
+            if (Test-PortInUse ([int] $port)) {
+                $owner = docker ps --filter "publish=$port" --format '{{.Names}}' | Select-Object -First 1
+                $who = if ($owner) { "pelo container '$owner'" } else { 'por outro processo' }
+                Fail "A porta $port esta em uso $who. Pare quem esta usando ou escolha outra porta no .env (APP_PORT / MAILPIT_PORT)."
+            }
+        }
+    }
+
+    Write-Host 'Subindo a stack (app, fila, agendador, PostgreSQL e Mailpit). A primeira vez demora alguns minutos...'
+    docker compose up -d --build --wait --wait-timeout 600
+    if ($LASTEXITCODE -ne 0) {
+        docker compose logs --tail=80 app
+        Fail 'A stack nao ficou saudavel. Veja os logs acima.'
+    }
+
+    # O app migra e semeia ao subir; o healthcheck so fica verde depois disso.
+    for ($i = 0; $i -lt 60; $i++) {
+        if (Test-AppAnswer) {
+            Write-Host ''
+            Write-Host "Pronto: $Url" -ForegroundColor Green
+            Write-Host 'Login:  Matheus / 123   (ou demo@meusgastos.test / password)'
+            Write-Host "E-mails: http://localhost:$MailPort"
+            Write-Host 'Parar:  .\dev.ps1 -Acao Down    (apagar o banco e recomecar: .\dev.ps1 -Acao Reset)'
+            return
+        }
+        Start-Sleep -Seconds 2
+    }
+
+    docker compose logs --tail=80 app
+    Fail "O app nao respondeu em $Url/up. Veja os logs acima."
+}
+
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Fail 'Docker nao encontrado. Instale o Docker Desktop (https://www.docker.com/products/docker-desktop/) com o backend WSL2.'
 }
@@ -60,39 +118,35 @@ $env:APP_PORT = $AppPort
 $env:MAILPIT_PORT = $MailPort
 $Url = "http://localhost:$AppPort"
 
-# Se a stack deste projeto ja esta no ar, as portas sao dela; senao precisam estar livres.
-$running = docker compose ps --status running -q app 2> $null
-if (-not $running) {
-    foreach ($port in @($AppPort, $MailPort)) {
-        if (Test-PortInUse ([int] $port)) {
-            $owner = docker ps --filter "publish=$port" --format '{{.Names}}' | Select-Object -First 1
-            $who = if ($owner) { "pelo container '$owner'" } else { 'por outro processo' }
-            Fail "A porta $port esta em uso $who. Pare quem esta usando ou escolha outra porta no .env (APP_PORT / MAILPIT_PORT)."
+switch ($Acao) {
+    'Up' {
+        Start-Stack
+    }
+    'Down' {
+        docker compose down
+        Write-Host 'Stack parada. O banco foi mantido; .\dev.ps1 sobe de novo.'
+    }
+    'Reset' {
+        if (-not $Sim) {
+            $answer = Read-Host 'Isso APAGA o banco local do Meus Gastos (volume do PostgreSQL) e recria os dados de exemplo. Continuar? [s/N]'
+            if ($answer -notmatch '^(s|sim)$') {
+                Write-Host 'Nada foi apagado.'
+                exit 0
+            }
+        }
+        docker compose down -v --remove-orphans
+        Start-Stack
+    }
+    'Logs' {
+        if ($Servico) { docker compose logs -f --tail=100 $Servico } else { docker compose logs -f --tail=100 }
+    }
+    'Status' {
+        docker compose ps
+        if (Test-AppAnswer) {
+            Write-Host "App respondendo em $Url" -ForegroundColor Green
+        } else {
+            Write-Host "App nao esta respondendo em $Url (.\dev.ps1 para subir)." -ForegroundColor Yellow
+            exit 1
         }
     }
 }
-
-Write-Host 'Subindo a stack (app, fila, agendador, PostgreSQL e Mailpit). A primeira vez demora alguns minutos...'
-docker compose up -d --build --wait --wait-timeout 600
-if ($LASTEXITCODE -ne 0) {
-    docker compose logs --tail=80 app
-    Fail 'A stack nao ficou saudavel. Veja os logs acima.'
-}
-
-# O app migra e semeia ao subir; o healthcheck so fica verde depois disso.
-for ($i = 0; $i -lt 60; $i++) {
-    try {
-        Invoke-WebRequest -Uri "$Url/up" -UseBasicParsing -TimeoutSec 5 | Out-Null
-        Write-Host ''
-        Write-Host "Pronto: $Url" -ForegroundColor Green
-        Write-Host 'Login:  Matheus / 123   (ou demo@meusgastos.test / password)'
-        Write-Host "E-mails: http://localhost:$MailPort"
-        Write-Host 'Parar:  docker compose down    (apagar o banco: docker compose down -v)'
-        exit 0
-    } catch {
-        Start-Sleep -Seconds 2
-    }
-}
-
-docker compose logs --tail=80 app
-Fail "O app nao respondeu em $Url/up. Veja os logs acima."

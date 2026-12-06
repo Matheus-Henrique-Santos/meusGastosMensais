@@ -168,6 +168,16 @@ jobs:
             test "$(cat "$RUNNER_TEMP/up")" = "up 9123 $(grep '^MAILPIT_PORT=' .env.example | cut -d= -f2)"
           done
 
+          # Commands: unknown ones are refused, reset without "s" deletes nothing, down stops the stack.
+          printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$RUNNER_TEMP/calls"' 'exit 0' > "$RUNNER_TEMP/bin/docker"
+          if ./dev.sh bogus; then exit 1; fi
+          if pwsh -NoProfile -File ./dev.ps1 -Acao Bogus; then exit 1; fi
+          echo n | ./dev.sh reset | grep -q "Nada foi apagado"
+          if grep -q "down" "$RUNNER_TEMP/calls"; then exit 1; fi
+          ./dev.sh down
+          pwsh -NoProfile -File ./dev.ps1 -Acao Down
+          test "$(grep -c '^compose down$' "$RUNNER_TEMP/calls")" = 2
+
   smoke:
     name: Docker Compose smoke test
     runs-on: ubuntu-latest
@@ -212,6 +222,12 @@ jobs:
       - name: Queue and scheduler are running
         run: |
           test "$(docker compose ps --status running --services | sort | tr '\n' ' ')" = "app mailpit postgres queue scheduler "
+
+      - name: dev.sh status, then down, then status reports the app is gone
+        run: |
+          ./dev.sh status
+          ./dev.sh down
+          if ./dev.sh status; then exit 1; fi
 
       - name: Logs on failure
         if: failure()

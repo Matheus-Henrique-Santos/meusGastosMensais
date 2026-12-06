@@ -167,6 +167,48 @@ it('links a plain transfer into the card to the oldest invoice still owing, or t
         ->and(fn () => $transfer('1,00', $ahead->invoice_id, $savings->id))->toThrow(InvalidEntry::class, 'fatura do cartão de destino');
 });
 
+it('carries what a payment overpays into the next invoice instead of asking for it again', function () {
+    ($this->buy)('100,00', '2026-11-20'); // December, closed
+    ($this->buy)('300,00', '2026-12-04'); // January, open
+
+    // One transfer covering both, with no invoice chosen: it lands on December, still owing.
+    $this->ledger->save($this->user, new Entry(
+        TransactionType::Transfer, Money::parse('400,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id,
+        toAccountId: $this->card->id,
+    ));
+
+    [$december, $january] = InvoiceSummary::forCard($this->card);
+
+    expect([$december->paid->format(), $december->remaining()->format(), $december->creditLeft()->format(), $december->status()])
+        ->toBe(['R$ 400,00', 'R$ 0,00', 'R$ 300,00', InvoiceStatus::Paid])
+        ->and([$january->carried->format(), $january->remaining()->format(), $january->creditLeft()->format()])
+        ->toBe(['R$ 300,00', 'R$ 0,00', 'R$ 0,00'])
+        ->and($january->status(CarbonImmutable::parse('2027-01-04')))->toBe(InvoiceStatus::Paid)
+        ->and(app(AccountBalances::class)->for($this->user)[$this->card->id]->cents)->toBe(0);
+
+    // The next payment is no longer pointed at January (nothing owed): it goes ahead to the open one.
+    [, $in] = $this->ledger->legs($this->ledger->save($this->user, new Entry(
+        TransactionType::Transfer, Money::parse('1,00'), CarbonImmutable::parse('2027-01-05'), 'Pagamento', $this->checking->id,
+        toAccountId: $this->card->id,
+    )));
+    expect($in->load('invoice')->invoice->reference_month->toDateString())->toBe('2027-02-01');
+});
+
+it('carries a refund larger than the open invoice into the following invoices', function () {
+    $rows = ($this->buy)('600,00', '2026-10-05', 6); // 100,00 on Nov and Dec (closed), Jan … Apr
+    ($this->buy)('50,00', '2026-12-04', 2);           // 25,00 on Jan and Feb
+
+    $refund = $this->ledger->refundInstallments($rows[0]);
+    expect($refund->credited->format())->toBe('R$ 200,00');
+
+    $byMonth = collect(InvoiceSummary::forCard($this->card))->keyBy(fn (InvoiceSummary $s) => $s->invoice->reference_month->format('Y-m'));
+
+    expect([$byMonth['2027-01']->total->format(), $byMonth['2027-01']->remaining()->format(), $byMonth['2027-01']->creditLeft()->format()])
+        ->toBe(['-R$ 175,00', 'R$ 0,00', 'R$ 175,00'])
+        ->and([$byMonth['2027-02']->carried->format(), $byMonth['2027-02']->remaining()->format(), $byMonth['2027-02']->creditLeft()->format()])
+        ->toBe(['R$ 175,00', 'R$ 0,00', 'R$ 150,00']);
+});
+
 it('keeps instalments from being edited or deleted one by one', function () {
     [$first] = ($this->buy)('100,00', '2026-12-04', 2);
 

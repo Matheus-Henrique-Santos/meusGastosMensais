@@ -63,6 +63,12 @@
                             ]) data-status>{{ $status->label() }}</span>
                         </div>
                         <p class="mt-1 text-sm text-ink-500">Fecha em {{ $selected->invoice->closing_on->format('d/m/Y') }} · vence em {{ $selected->invoice->due_on->format('d/m/Y') }}</p>
+                        @unless ($selected->carried->isZero())
+                            <p class="mt-1 text-sm text-income-700" data-carried>Crédito de {{ $selected->carried->format() }} trazido da fatura anterior</p>
+                        @endunless
+                        @unless ($selected->creditLeft()->isZero())
+                            <p class="mt-1 text-sm text-income-700" data-credit-left>Sobra {{ $selected->creditLeft()->format() }} de crédito para a próxima fatura</p>
+                        @endunless
                     </div>
                     <div class="flex items-center gap-6">
                         <dl class="grid grid-cols-3 gap-6 text-right text-sm">

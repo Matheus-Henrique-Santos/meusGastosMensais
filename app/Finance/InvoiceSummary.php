@@ -9,7 +9,10 @@ use Carbon\CarbonImmutable;
 
 /**
  * What an invoice adds up to, derived from its transactions: purchases minus refunds
- * is the total, transfers into the card pointing at it are payments.
+ * is the total, transfers into the card pointing at it are payments. Whatever an
+ * invoice ends up in credit (paid more than it owed, or a refund bigger than its
+ * purchases) is carried into the next one, as the card issuer does, so the money
+ * is never lost between invoices.
  */
 final readonly class InvoiceSummary
 {
@@ -17,6 +20,7 @@ final readonly class InvoiceSummary
         public CreditCardInvoice $invoice,
         public Money $total,
         public Money $paid,
+        public Money $carried,
     ) {}
 
     /**
@@ -26,7 +30,10 @@ final readonly class InvoiceSummary
      */
     public static function forCard(Account $card): array
     {
-        return CreditCardInvoice::query()
+        $credit = Money::zero();
+        $summaries = [];
+
+        $invoices = CreditCardInvoice::query()
             ->where('credit_card_invoices.account_id', $card->id)
             ->leftJoin('transactions', 'transactions.invoice_id', '=', 'credit_card_invoices.id')
             ->groupBy('credit_card_invoices.id')
@@ -34,21 +41,45 @@ final readonly class InvoiceSummary
             ->selectRaw('coalesce(sum(case when transactions.transfer_id is null then transactions.amount end), 0) as charges')
             ->selectRaw('coalesce(sum(case when transactions.transfer_id is not null then transactions.amount end), 0) as payments')
             ->orderBy('reference_month')
-            ->get()
-            ->map(fn (CreditCardInvoice $invoice) => new self(
+            ->get();
+
+        foreach ($invoices as $invoice) {
+            $summary = new self(
                 $invoice,
                 Money::fromCents(-(int) $invoice->getAttribute('charges')),
                 Money::fromCents((int) $invoice->getAttribute('payments')),
-            ))
-            ->values()
-            ->all();
+                $credit,
+            );
+            $summaries[] = $summary;
+            $credit = $summary->creditLeft();
+        }
+
+        return $summaries;
     }
 
+    /**
+     * What is still owed after payments and the credit brought from earlier invoices.
+     */
     public function remaining(): Money
     {
-        $remaining = $this->total->subtract($this->paid);
+        $balance = $this->balance();
 
-        return $remaining->isNegative() ? Money::zero() : $remaining;
+        return $balance->isNegative() ? Money::zero() : $balance;
+    }
+
+    /**
+     * The credit this invoice passes on to the next one.
+     */
+    public function creditLeft(): Money
+    {
+        $balance = $this->balance();
+
+        return $balance->isNegative() ? $balance->negate() : Money::zero();
+    }
+
+    private function balance(): Money
+    {
+        return $this->total->subtract($this->paid)->subtract($this->carried);
     }
 
     public function status(?CarbonImmutable $today = null): InvoiceStatus

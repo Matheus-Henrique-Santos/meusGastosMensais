@@ -282,3 +282,34 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color
+
+  audit:
+    name: Dependency audit (high/critical fail)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
+
+      - name: Composer audit
+        run: |
+          composer audit --no-dev --abandoned=ignore --format=json > composer-audit.json || true
+          jq -r '(.advisories // {}) | to_entries[] | .value[]
+            | select(.severity == "high" or .severity == "critical")
+            | "\(.packageName) [\(.severity)] \(.title) \(.link)"' composer-audit.json > high.txt
+          if [ -s high.txt ]; then cat high.txt; exit 1; fi
+          echo "No high or critical advisories in production PHP dependencies."
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: npm audit (.)
+        working-directory: .
+        run: npm audit --omit=dev --audit-level=high

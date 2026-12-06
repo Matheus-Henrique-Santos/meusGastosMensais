@@ -5,6 +5,7 @@ namespace App\Providers;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -26,6 +27,9 @@ class AppServiceProvider extends ServiceProvider
     {
         // Fail loudly in development on lazy loading, unknown attributes and silently discarded fills.
         Model::shouldBeStrict(! $this->app->isProduction());
+
+        // @invalid('form.name') on a field: aria-invalid + aria-describedby pointing to its error message.
+        Blade::directive('invalid', fn (string $key): string => "<?php echo \\App\\Support\\FieldError::attributes({$key}, \$errors ?? null); ?>");
 
         // Creating accounts is cheap for bots: a few sign ups per visitor and minute is plenty.
         // API: per token, so one noisy script cannot starve the person's other integrations.

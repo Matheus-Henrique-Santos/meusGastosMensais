@@ -103,24 +103,24 @@
             <form wire:submit="pay" class="space-y-5" novalidate>
                 <div>
                     <label for="pay-from" class="field-label">Sai da conta</label>
-                    <select id="pay-from" wire:model="payFrom" class="field-input" autofocus @error('payFrom') aria-invalid="true" @enderror>
+                    <select id="pay-from" wire:model="payFrom" class="field-input" autofocus @invalid('payFrom')>
                         <option value="">Escolha…</option>
                         @foreach ($sources as $source)
                             <option value="{{ $source->id }}">{{ $source->name }}</option>
                         @endforeach
                     </select>
-                    @error('payFrom') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('payFrom') <p id="{{ \App\Support\FieldError::id('payFrom') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label for="pay-amount" class="field-label">Valor</label>
-                        <input id="pay-amount" type="text" inputmode="decimal" wire:model="payAmount" class="field-input tabular-nums" @error('payAmount') aria-invalid="true" @enderror>
-                        @error('payAmount') <p class="field-error">{{ $message }}</p> @enderror
+                        <input id="pay-amount" type="text" inputmode="decimal" wire:model="payAmount" class="field-input tabular-nums" @invalid('payAmount')>
+                        @error('payAmount') <p id="{{ \App\Support\FieldError::id('payAmount') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label for="pay-on" class="field-label">Data</label>
-                        <input id="pay-on" type="date" wire:model="payOn" class="field-input" @error('payOn') aria-invalid="true" @enderror>
-                        @error('payOn') <p class="field-error">{{ $message }}</p> @enderror
+                        <input id="pay-on" type="date" wire:model="payOn" class="field-input" @invalid('payOn')>
+                        @error('payOn') <p id="{{ \App\Support\FieldError::id('payOn') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
                 <p class="text-xs text-ink-500">O pagamento é uma transferência: sai da conta escolhida e libera o limite do cartão. Pagamento parcial também vale.</p>

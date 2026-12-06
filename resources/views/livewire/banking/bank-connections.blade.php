@@ -42,11 +42,11 @@
                         </div>
                         @if ($connection->status->syncs())
                             <div class="flex shrink-0 gap-2">
-                                <x-button variant="secondary" wire:click="sync({{ $connection->id }})" wire:loading.attr="disabled" wire:target="sync({{ $connection->id }})"
+                                <x-button variant="secondary" wire:click="sync({{ $connection->id }})" aria-label="Sincronizar agora {{ $banking->label($connection->provider) }}" wire:loading.attr="disabled" wire:target="sync({{ $connection->id }})"
                                           :disabled="$connection->links->whereNotNull('account_id')->isEmpty()">
                                     Sincronizar agora
                                 </x-button>
-                                <x-button variant="ghost" wire:click="disconnect({{ $connection->id }})"
+                                <x-button variant="ghost" wire:click="disconnect({{ $connection->id }})" aria-label="Desconectar {{ $banking->label($connection->provider) }}"
                                           wire:confirm="Encerrar esta conexão? Os lançamentos já importados continuam nas suas contas.">
                                     Desconectar
                                 </x-button>

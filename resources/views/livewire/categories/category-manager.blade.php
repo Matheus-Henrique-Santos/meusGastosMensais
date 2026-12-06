@@ -31,8 +31,8 @@
                                 <div class="group flex items-center gap-2">
                                     <span class="flex-1 font-medium text-ink-800">{{ $parent->name }}</span>
                                     <button type="button" wire:click="create('{{ $parent->kind->value }}', {{ $parent->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-brand-600 hover:bg-brand-50">+ Sub</button>
-                                    <button type="button" wire:click="edit({{ $parent->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
-                                    <button type="button" wire:click="delete({{ $parent->id }})" wire:confirm="Excluir a categoria {{ $parent->name }}?" class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
+                                    <button type="button" wire:click="edit({{ $parent->id }})" aria-label="Editar {{ $parent->name }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                                    <button type="button" wire:click="delete({{ $parent->id }})" aria-label="Excluir {{ $parent->name }}" wire:confirm="Excluir a categoria {{ $parent->name }}?" class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
                                 </div>
 
                                 @if ($parent->children->isNotEmpty())
@@ -40,8 +40,8 @@
                                         @foreach ($parent->children as $child)
                                             <li wire:key="category-{{ $child->id }}" class="flex items-center gap-2 text-sm">
                                                 <span class="flex-1 text-ink-600">{{ $child->name }}</span>
-                                                <button type="button" wire:click="edit({{ $child->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
-                                                <button type="button" wire:click="delete({{ $child->id }})" wire:confirm="Excluir a subcategoria {{ $child->name }}?" class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
+                                                <button type="button" wire:click="edit({{ $child->id }})" aria-label="Editar {{ $child->name }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                                                <button type="button" wire:click="delete({{ $child->id }})" aria-label="Excluir {{ $child->name }}" wire:confirm="Excluir a subcategoria {{ $child->name }}?" class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
                                             </li>
                                         @endforeach
                                     </ul>
@@ -60,14 +60,14 @@
                 <div>
                     <label for="category-name" class="field-label">Nome</label>
                     <input id="category-name" type="text" wire:model="form.name" class="field-input" maxlength="60" autofocus
-                           @error('form.name') aria-invalid="true" @enderror>
-                    @error('form.name') <p class="field-error">{{ $message }}</p> @enderror
+                           @invalid('form.name')>
+                    @error('form.name') <p id="{{ \App\Support\FieldError::id('form.name') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
                     <label for="category-parent" class="field-label">Dentro de</label>
                     <select id="category-parent" wire:model.live="form.parentId" class="field-input" @disabled($editingHasChildren)
-                            @error('form.parentId') aria-invalid="true" @enderror>
+                            @invalid('form.parentId')>
                         <option value="">Nenhuma — é uma categoria principal</option>
                         @foreach ($kinds as $kind)
                             <optgroup label="{{ $kind->pluralLabel() }}">
@@ -80,15 +80,15 @@
                     @if ($editingHasChildren)
                         <p class="mt-1.5 text-xs text-ink-500">Esta categoria tem subcategorias, então continua sendo principal.</p>
                     @endif
-                    @error('form.parentId') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.parentId') <p id="{{ \App\Support\FieldError::id('form.parentId') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <fieldset @disabled($form->parentId !== '' || $editingHasChildren)>
                     <legend class="field-label">Tipo</legend>
-                    <div class="grid grid-cols-2 gap-2">
+                    <div role="radiogroup" aria-label="Tipo" class="grid grid-cols-2 gap-2" @invalid('form.kind')>
                         @foreach ($kinds as $kind)
                             <label @class([
-                                'flex cursor-pointer items-center justify-center rounded-xl border px-3 py-2.5 text-sm font-semibold transition has-disabled:cursor-not-allowed has-disabled:opacity-60',
+                                'flex cursor-pointer items-center justify-center rounded-xl border px-3 py-2.5 text-sm font-semibold transition has-disabled:cursor-not-allowed has-disabled:opacity-60 has-focus-visible:ring-2 has-focus-visible:ring-brand-500 has-focus-visible:ring-offset-1',
                                 'border-brand-500 bg-brand-50 text-brand-700' => $form->kind === $kind->value,
                                 'border-ink-200 text-ink-600 hover:bg-ink-50' => $form->kind !== $kind->value,
                             ])>
@@ -100,7 +100,7 @@
                     @if ($form->parentId !== '')
                         <p class="mt-1.5 text-xs text-ink-500">Subcategorias seguem o tipo da categoria principal.</p>
                     @endif
-                    @error('form.kind') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.kind') <p id="{{ \App\Support\FieldError::id('form.kind') }}" class="field-error">{{ $message }}</p> @enderror
                 </fieldset>
 
                 <div class="flex justify-end gap-2 pt-2">

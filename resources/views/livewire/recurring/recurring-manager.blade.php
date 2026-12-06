@@ -56,8 +56,8 @@
                         'text-income-600' => $recurring->type === \App\Enums\TransactionType::Income,
                     ])>{{ $recurring->type === \App\Enums\TransactionType::Expense ? '-' : '+' }}{{ $recurring->amount->format() }}</p>
                     <div class="flex shrink-0 gap-1">
-                        <button type="button" wire:click="edit({{ $recurring->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
-                        <button type="button" wire:click="delete({{ $recurring->id }})" wire:confirm="Excluir esta recorrência? Os lançamentos pendentes a partir de hoje saem; os anteriores ficam."
+                        <button type="button" wire:click="edit({{ $recurring->id }})" aria-label="Editar {{ $recurring->description }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                        <button type="button" wire:click="delete({{ $recurring->id }})" aria-label="Excluir {{ $recurring->description }}" wire:confirm="Excluir esta recorrência? Os lançamentos pendentes a partir de hoje saem; os anteriores ficam."
                                 class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
                     </div>
                 </li>
@@ -84,42 +84,42 @@
                 <div>
                     <label for="recurring-description" class="field-label">Descrição</label>
                     <input id="recurring-description" type="text" wire:model="form.description" class="field-input" maxlength="140" autofocus placeholder="Ex.: Aluguel, Salário, Academia"
-                           @error('form.description') aria-invalid="true" @enderror>
-                    @error('form.description') <p class="field-error">{{ $message }}</p> @enderror
+                           @invalid('form.description')>
+                    @error('form.description') <p id="{{ \App\Support\FieldError::id('form.description') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label for="recurring-amount" class="field-label">Valor</label>
                         <input id="recurring-amount" type="text" inputmode="decimal" wire:model="form.amount" class="field-input tabular-nums" placeholder="0,00"
-                               @error('form.amount') aria-invalid="true" @enderror>
-                        @error('form.amount') <p class="field-error">{{ $message }}</p> @enderror
+                               @invalid('form.amount')>
+                        @error('form.amount') <p id="{{ \App\Support\FieldError::id('form.amount') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label for="recurring-frequency" class="field-label">Repete</label>
-                        <select id="recurring-frequency" wire:model="form.frequency" class="field-input" @error('form.frequency') aria-invalid="true" @enderror>
+                        <select id="recurring-frequency" wire:model="form.frequency" class="field-input" @invalid('form.frequency')>
                             @foreach (\App\Enums\Frequency::cases() as $frequency)
                                 <option value="{{ $frequency->value }}">{{ $frequency->label() }}</option>
                             @endforeach
                         </select>
-                        @error('form.frequency') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.frequency') <p id="{{ \App\Support\FieldError::id('form.frequency') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label for="recurring-account" class="field-label">Conta</label>
-                        <select id="recurring-account" wire:model="form.accountId" class="field-input" @error('form.accountId') aria-invalid="true" @enderror>
+                        <select id="recurring-account" wire:model="form.accountId" class="field-input" @invalid('form.accountId')>
                             <option value="">Escolha…</option>
                             @foreach ($accounts as $account)
                                 <option value="{{ $account->id }}">{{ $account->name }}</option>
                             @endforeach
                         </select>
-                        @error('form.accountId') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.accountId') <p id="{{ \App\Support\FieldError::id('form.accountId') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label for="recurring-category" class="field-label">Categoria</label>
-                        <select id="recurring-category" wire:model="form.categoryId" class="field-input" @error('form.categoryId') aria-invalid="true" @enderror>
+                        <select id="recurring-category" wire:model="form.categoryId" class="field-input" @invalid('form.categoryId')>
                             <option value="">Sem categoria</option>
                             @foreach ($categories as $category)
                                 <option value="{{ $category->id }}">{{ $category->name }}</option>
@@ -128,21 +128,21 @@
                                 @endforeach
                             @endforeach
                         </select>
-                        @error('form.categoryId') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.categoryId') <p id="{{ \App\Support\FieldError::id('form.categoryId') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label for="recurring-starts" class="field-label">Primeira vez em</label>
-                        <input id="recurring-starts" type="date" wire:model="form.startsOn" class="field-input" @error('form.startsOn') aria-invalid="true" @enderror>
-                        @error('form.startsOn') <p class="field-error">{{ $message }}</p> @enderror
+                        <input id="recurring-starts" type="date" wire:model="form.startsOn" class="field-input" @invalid('form.startsOn')>
+                        @error('form.startsOn') <p id="{{ \App\Support\FieldError::id('form.startsOn') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label for="recurring-ends" class="field-label">Termina em</label>
-                        <input id="recurring-ends" type="date" wire:model="form.endsOn" class="field-input" @error('form.endsOn') aria-invalid="true" @enderror>
+                        <input id="recurring-ends" type="date" wire:model="form.endsOn" class="field-input" @invalid('form.endsOn')>
                         <p class="mt-1 text-xs text-ink-500">Deixe em branco se não tem fim.</p>
-                        @error('form.endsOn') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.endsOn') <p id="{{ \App\Support\FieldError::id('form.endsOn') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
 

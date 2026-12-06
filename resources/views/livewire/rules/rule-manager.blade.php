@@ -40,8 +40,8 @@
                         </p>
                     </div>
                     <div class="flex shrink-0 gap-1">
-                        <button type="button" wire:click="edit({{ $rule->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
-                        <button type="button" wire:click="delete({{ $rule->id }})" wire:confirm="Excluir esta regra? Lançamentos já categorizados não mudam."
+                        <button type="button" wire:click="edit({{ $rule->id }})" aria-label="Editar {{ $rule->contains }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                        <button type="button" wire:click="delete({{ $rule->id }})" aria-label="Excluir {{ $rule->contains }}" wire:confirm="Excluir esta regra? Lançamentos já categorizados não mudam."
                                 class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
                     </div>
                 </li>
@@ -56,14 +56,14 @@
                 <div>
                     <label for="rule-contains" class="field-label">Se a descrição contém</label>
                     <input id="rule-contains" type="text" wire:model="form.contains" class="field-input" maxlength="80" autofocus placeholder="Ex.: uber, ifood, aluguel"
-                           @error('form.contains') aria-invalid="true" @enderror>
+                           @invalid('form.contains')>
                     <p class="mt-1 text-xs text-ink-500">Maiúsculas, acentos e espaços repetidos não fazem diferença.</p>
-                    @error('form.contains') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.contains') <p id="{{ \App\Support\FieldError::id('form.contains') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
                     <label for="rule-category" class="field-label">Categorizar como</label>
-                    <select id="rule-category" wire:model="form.categoryId" class="field-input" @error('form.categoryId') aria-invalid="true" @enderror>
+                    <select id="rule-category" wire:model="form.categoryId" class="field-input" @invalid('form.categoryId')>
                         <option value="">Escolha…</option>
                         @foreach ($categories->groupBy(fn ($category) => $category->kind->label()) as $kind => $group)
                             <optgroup label="{{ $kind }}">
@@ -76,18 +76,18 @@
                             </optgroup>
                         @endforeach
                     </select>
-                    @error('form.categoryId') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.categoryId') <p id="{{ \App\Support\FieldError::id('form.categoryId') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
                     <label for="rule-account" class="field-label">Só na conta</label>
-                    <select id="rule-account" wire:model="form.accountId" class="field-input" @error('form.accountId') aria-invalid="true" @enderror>
+                    <select id="rule-account" wire:model="form.accountId" class="field-input" @invalid('form.accountId')>
                         <option value="">Qualquer conta</option>
                         @foreach ($accounts as $account)
                             <option value="{{ $account->id }}">{{ $account->name }}</option>
                         @endforeach
                     </select>
-                    @error('form.accountId') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.accountId') <p id="{{ \App\Support\FieldError::id('form.accountId') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-3">
@@ -95,15 +95,15 @@
                         <div>
                             <label for="rule-{{ $field }}" class="field-label">{{ $label }}</label>
                             <input id="rule-{{ $field }}" type="text" inputmode="decimal" wire:model="form.{{ $field }}" class="field-input tabular-nums" placeholder="Opcional"
-                                   @error('form.'.$field) aria-invalid="true" @enderror>
-                            @error('form.'.$field) <p class="field-error">{{ $message }}</p> @enderror
+                                   @invalid('form.'.$field)>
+                            @error('form.'.$field) <p id="{{ \App\Support\FieldError::id('form.'.$field) }}" class="field-error">{{ $message }}</p> @enderror
                         </div>
                     @endforeach
                     <div>
                         <label for="rule-priority" class="field-label">Prioridade</label>
                         <input id="rule-priority" type="number" min="0" max="100" wire:model="form.priority" class="field-input tabular-nums"
-                               @error('form.priority') aria-invalid="true" @enderror>
-                        @error('form.priority') <p class="field-error">{{ $message }}</p> @enderror
+                               @invalid('form.priority')>
+                        @error('form.priority') <p id="{{ \App\Support\FieldError::id('form.priority') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
 

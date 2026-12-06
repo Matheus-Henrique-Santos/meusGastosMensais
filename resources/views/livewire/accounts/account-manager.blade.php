@@ -45,7 +45,7 @@
 
                     @php($balance = $balances[$account->id])
                     <div class="mt-5">
-                        <p class="text-xs font-medium tracking-wide text-ink-400 uppercase">Saldo atual</p>
+                        <p class="text-xs font-medium tracking-wide text-ink-500 uppercase">Saldo atual</p>
                         <p @class([
                             'mt-0.5 text-xl font-semibold tabular-nums',
                             'text-expense-600' => $balance->isNegative(),
@@ -63,14 +63,14 @@
                         @if ($account->billingCycle())
                             <x-button variant="ghost" :href="route('cards.show', $account)">Faturas</x-button>
                         @endif
-                        <x-button variant="ghost" wire:click="edit({{ $account->id }})">Editar</x-button>
+                        <x-button variant="ghost" wire:click="edit({{ $account->id }})" aria-label="Editar {{ $account->name }}">Editar</x-button>
                         @if ($account->isArchived())
-                            <x-button variant="ghost" wire:click="restore({{ $account->id }})">Reativar</x-button>
+                            <x-button variant="ghost" wire:click="restore({{ $account->id }})" aria-label="Reativar {{ $account->name }}">Reativar</x-button>
                         @else
-                            <x-button variant="ghost" wire:click="archive({{ $account->id }})">Arquivar</x-button>
+                            <x-button variant="ghost" wire:click="archive({{ $account->id }})" aria-label="Arquivar {{ $account->name }}">Arquivar</x-button>
                         @endif
                         <x-button variant="ghost" class="ml-auto text-expense-600 hover:bg-expense-50 hover:text-expense-700"
-                                  wire:click="delete({{ $account->id }})"
+                                  wire:click="delete({{ $account->id }})" aria-label="Excluir {{ $account->name }}"
                                   wire:confirm="Excluir a conta {{ $account->name }}? Esta ação não pode ser desfeita.">Excluir</x-button>
                     </div>
                 </li>
@@ -84,47 +84,47 @@
                 <div>
                     <label for="account-name" class="field-label">Nome</label>
                     <input id="account-name" type="text" wire:model="form.name" class="field-input" maxlength="60" placeholder="Ex.: Nubank, Carteira" autofocus
-                           @error('form.name') aria-invalid="true" @enderror>
-                    @error('form.name') <p class="field-error">{{ $message }}</p> @enderror
+                           @invalid('form.name')>
+                    @error('form.name') <p id="{{ \App\Support\FieldError::id('form.name') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
                     <label for="account-type" class="field-label">Tipo</label>
-                    <select id="account-type" wire:model.live="form.type" class="field-input" @error('form.type') aria-invalid="true" @enderror>
+                    <select id="account-type" wire:model.live="form.type" class="field-input" @invalid('form.type')>
                         @foreach ($types as $value => $label)
                             <option value="{{ $value }}">{{ $label }}</option>
                         @endforeach
                     </select>
-                    @error('form.type') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.type') <p id="{{ \App\Support\FieldError::id('form.type') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
                     <label for="account-opening-balance" class="field-label">Saldo inicial</label>
                     <div class="relative">
-                        <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-ink-400">R$</span>
+                        <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-ink-500">R$</span>
                         <input id="account-opening-balance" type="text" inputmode="decimal" wire:model="form.openingBalance" class="field-input pl-10 tabular-nums" placeholder="0,00"
-                               @error('form.openingBalance') aria-invalid="true" @enderror>
+                               @invalid('form.openingBalance')>
                     </div>
                     <p class="mt-1.5 text-xs text-ink-500">Quanto havia na conta antes do primeiro lançamento. Use "-" para saldo negativo.</p>
-                    @error('form.openingBalance') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.openingBalance') <p id="{{ \App\Support\FieldError::id('form.openingBalance') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 @if ($form->type === 'credit_card')
                     <div class="grid gap-4 rounded-2xl bg-brand-50/60 p-4 sm:grid-cols-3">
                         <div>
                             <label for="account-closing-day" class="field-label">Fecha no dia</label>
-                            <input id="account-closing-day" type="number" min="1" max="31" wire:model="form.closingDay" class="field-input tabular-nums" @error('form.closingDay') aria-invalid="true" @enderror>
-                            @error('form.closingDay') <p class="field-error">{{ $message }}</p> @enderror
+                            <input id="account-closing-day" type="number" min="1" max="31" wire:model="form.closingDay" class="field-input tabular-nums" @invalid('form.closingDay')>
+                            @error('form.closingDay') <p id="{{ \App\Support\FieldError::id('form.closingDay') }}" class="field-error">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label for="account-due-day" class="field-label">Vence no dia</label>
-                            <input id="account-due-day" type="number" min="1" max="31" wire:model="form.dueDay" class="field-input tabular-nums" @error('form.dueDay') aria-invalid="true" @enderror>
-                            @error('form.dueDay') <p class="field-error">{{ $message }}</p> @enderror
+                            <input id="account-due-day" type="number" min="1" max="31" wire:model="form.dueDay" class="field-input tabular-nums" @invalid('form.dueDay')>
+                            @error('form.dueDay') <p id="{{ \App\Support\FieldError::id('form.dueDay') }}" class="field-error">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label for="account-credit-limit" class="field-label">Limite</label>
-                            <input id="account-credit-limit" type="text" inputmode="decimal" wire:model="form.creditLimit" class="field-input tabular-nums" placeholder="0,00" @error('form.creditLimit') aria-invalid="true" @enderror>
-                            @error('form.creditLimit') <p class="field-error">{{ $message }}</p> @enderror
+                            <input id="account-credit-limit" type="text" inputmode="decimal" wire:model="form.creditLimit" class="field-input tabular-nums" placeholder="0,00" @invalid('form.creditLimit')>
+                            @error('form.creditLimit') <p id="{{ \App\Support\FieldError::id('form.creditLimit') }}" class="field-error">{{ $message }}</p> @enderror
                         </div>
                         <p class="text-xs text-ink-600 sm:col-span-3">Compras a partir do dia do fechamento entram na fatura seguinte.</p>
                     </div>

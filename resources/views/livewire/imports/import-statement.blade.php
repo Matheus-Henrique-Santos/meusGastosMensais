@@ -27,13 +27,13 @@
                 <div class="grid gap-5 sm:grid-cols-2">
                     <div>
                         <label for="import-account" class="field-label">Conta do extrato</label>
-                        <select id="import-account" wire:model="accountId" class="field-input" @error('accountId') aria-invalid="true" @enderror>
+                        <select id="import-account" wire:model="accountId" class="field-input" @invalid('accountId')>
                             <option value="">Escolha…</option>
                             @foreach ($accounts as $account)
                                 <option value="{{ $account->id }}">{{ $account->name }}</option>
                             @endforeach
                         </select>
-                        @error('accountId') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('accountId') <p id="{{ \App\Support\FieldError::id('accountId') }}" class="field-error">{{ $message }}</p> @enderror
                         @if ($accounts->isEmpty())
                             <p class="mt-2 text-sm text-ink-500">Você ainda não tem contas ativas. <a href="{{ route('accounts.index') }}" class="font-semibold text-brand-700 hover:underline">Cadastre uma conta</a>.</p>
                         @endif
@@ -43,9 +43,9 @@
                         <label for="import-file" class="field-label">Arquivo (.ofx ou .csv, até 2 MB)</label>
                         <input id="import-file" type="file" wire:model="file" accept=".ofx,.csv,.txt"
                                class="block w-full text-sm text-ink-600 file:mr-3 file:rounded-xl file:border-0 file:bg-brand-50 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-brand-700 hover:file:bg-brand-100"
-                               @error('file') aria-invalid="true" @enderror>
+                               @invalid('file')>
                         <p wire:loading wire:target="file" class="mt-2 text-sm text-ink-500">Enviando…</p>
-                        @error('file') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('file') <p id="{{ \App\Support\FieldError::id('file') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
             @endif
@@ -66,13 +66,13 @@
                         @foreach (['dateColumn' => 'Data', 'descriptionColumn' => 'Descrição', 'amountColumn' => 'Valor'] as $property => $label)
                             <div>
                                 <label for="import-{{ $property }}" class="field-label">{{ $label }}</label>
-                                <select id="import-{{ $property }}" wire:model="{{ $property }}" class="field-input" @error($property) aria-invalid="true" @enderror>
+                                <select id="import-{{ $property }}" wire:model="{{ $property }}" class="field-input" @invalid($property)>
                                     <option value="">Escolha…</option>
                                     @foreach ($columns as $index => $column)
                                         <option value="{{ $index }}">{{ $column }}</option>
                                     @endforeach
                                 </select>
-                                @error($property) <p class="field-error">{{ $message }}</p> @enderror
+                                @error($property) <p id="{{ \App\Support\FieldError::id($property) }}" class="field-error">{{ $message }}</p> @enderror
                             </div>
                         @endforeach
                     </div>
@@ -132,8 +132,8 @@
                         </x-button>
                     </div>
                 </div>
-                @error('file') <p class="field-error mt-3">{{ $message }}</p> @enderror
-                @error('accountId') <p class="field-error mt-3">{{ $message }}</p> @enderror
+                @error('file') <p id="{{ \App\Support\FieldError::id('file') }}" class="field-error mt-3">{{ $message }}</p> @enderror
+                @error('accountId') <p id="{{ \App\Support\FieldError::id('accountId') }}" class="field-error mt-3">{{ $message }}</p> @enderror
 
                 <ul class="mt-5 max-h-[32rem] divide-y divide-ink-100 overflow-y-auto rounded-2xl border border-ink-100">
                     @foreach ($rows as $i => $row)

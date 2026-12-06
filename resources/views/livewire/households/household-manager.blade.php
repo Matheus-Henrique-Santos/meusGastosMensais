@@ -14,10 +14,10 @@
 
                 <form wire:submit="createHousehold" class="mt-6 flex flex-col gap-3 sm:flex-row sm:items-start" novalidate>
                     <div class="flex-1">
-                        <label for="household-name" class="sr-only">Nome da família</label>
+                        <label for="household-name" class="field-label">Nome da família</label>
                         <input id="household-name" type="text" wire:model="name" maxlength="60" class="field-input" placeholder="Ex.: Casa da Ana e do Bruno"
-                               @error('name') aria-invalid="true" @enderror>
-                        @error('name') <p class="field-error">{{ $message }}</p> @enderror
+                               @invalid('name')>
+                        @error('name') <p id="{{ \App\Support\FieldError::id('name') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                     <x-button type="submit" wire:loading.attr="disabled" wire:target="createHousehold">Criar família</x-button>
                 </form>
@@ -55,7 +55,7 @@
                                         <option value="{{ $option->value }}" @selected($member->role === $option)>{{ $option->label() }}</option>
                                     @endforeach
                                 </select>
-                                <button type="button" wire:click="removeMember({{ $member->id }})" wire:confirm="Remover {{ $member->user->name }}? O acesso às contas da família acaba na hora."
+                                <button type="button" wire:click="removeMember({{ $member->id }})" aria-label="Remover {{ $member->user->name }}" wire:confirm="Remover {{ $member->user->name }}? O acesso às contas da família acaba na hora."
                                         class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Remover</button>
                             @else
                                 <span @class(['rounded-full px-2.5 py-1 text-xs font-semibold',
@@ -74,8 +74,8 @@
                             <div>
                                 <label for="invite-email" class="sr-only">E-mail</label>
                                 <input id="invite-email" type="email" wire:model="inviteEmail" class="field-input" placeholder="pessoa@exemplo.com"
-                                       @error('inviteEmail') aria-invalid="true" @enderror>
-                                @error('inviteEmail') <p class="field-error">{{ $message }}</p> @enderror
+                                       @invalid('inviteEmail')>
+                                @error('inviteEmail') <p id="{{ \App\Support\FieldError::id('inviteEmail') }}" class="field-error">{{ $message }}</p> @enderror
                             </div>
                             <div>
                                 <label for="invite-role" class="sr-only">Papel</label>
@@ -95,7 +95,7 @@
                             @foreach ($invitations as $invitation)
                                 <li wire:key="invitation-{{ $invitation->id }}" class="flex items-center justify-between gap-3 rounded-xl border border-ink-200/70 px-3 py-2 text-sm">
                                     <span class="min-w-0 truncate text-ink-700">{{ $invitation->email }} · {{ mb_strtolower($invitation->role->label()) }} · até {{ $invitation->expires_at->format('d/m') }}</span>
-                                    <button type="button" wire:click="cancelInvitation({{ $invitation->id }})" class="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Cancelar</button>
+                                    <button type="button" wire:click="cancelInvitation({{ $invitation->id }})" wire:confirm="Cancelar o convite para {{ $invitation->email }}? O link enviado deixa de funcionar." aria-label="Cancelar convite para {{ $invitation->email }}" class="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Cancelar</button>
                                 </li>
                             @endforeach
                         </ul>

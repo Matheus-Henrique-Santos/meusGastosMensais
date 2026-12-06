@@ -58,10 +58,10 @@
 
                     <div class="mt-auto flex flex-wrap gap-1 pt-4">
                         @if ($goal->account_id === null)
-                            <button type="button" wire:click="startContribution({{ $goal->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50">Registrar aporte</button>
+                            <button type="button" wire:click="startContribution({{ $goal->id }})" aria-label="Registrar aporte {{ $goal->name }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50">Registrar aporte</button>
                         @endif
-                        <button type="button" wire:click="edit({{ $goal->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
-                        <button type="button" wire:click="delete({{ $goal->id }})" wire:confirm="Excluir esta meta? O dinheiro nas suas contas não muda."
+                        <button type="button" wire:click="edit({{ $goal->id }})" aria-label="Editar {{ $goal->name }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                        <button type="button" wire:click="delete({{ $goal->id }})" aria-label="Excluir {{ $goal->name }}" wire:confirm="Excluir esta meta? O dinheiro nas suas contas não muda."
                                 class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
                     </div>
 
@@ -70,8 +70,8 @@
                             <div class="flex-1">
                                 <label for="contribution-{{ $goal->id }}" class="sr-only">Valor do aporte</label>
                                 <input id="contribution-{{ $goal->id }}" type="text" inputmode="decimal" wire:model="contribution" class="field-input tabular-nums" placeholder="Ex.: 200,00 ou -50,00" autofocus
-                                       @error('contribution') aria-invalid="true" @enderror>
-                                @error('contribution') <p class="field-error">{{ $message }}</p> @enderror
+                                       @invalid('contribution')>
+                                @error('contribution') <p id="{{ \App\Support\FieldError::id('contribution') }}" class="field-error">{{ $message }}</p> @enderror
                             </div>
                             <x-button type="submit">Salvar</x-button>
                         </form>
@@ -87,33 +87,33 @@
                 <div>
                     <label for="goal-name" class="field-label">Nome</label>
                     <input id="goal-name" type="text" wire:model="form.name" class="field-input" maxlength="80" autofocus placeholder="Ex.: Viagem de férias"
-                           @error('form.name') aria-invalid="true" @enderror>
-                    @error('form.name') <p class="field-error">{{ $message }}</p> @enderror
+                           @invalid('form.name')>
+                    @error('form.name') <p id="{{ \App\Support\FieldError::id('form.name') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label for="goal-target" class="field-label">Quanto quer juntar</label>
                         <input id="goal-target" type="text" inputmode="decimal" wire:model="form.target" class="field-input tabular-nums" placeholder="0,00"
-                               @error('form.target') aria-invalid="true" @enderror>
-                        @error('form.target') <p class="field-error">{{ $message }}</p> @enderror
+                               @invalid('form.target')>
+                        @error('form.target') <p id="{{ \App\Support\FieldError::id('form.target') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label for="goal-due" class="field-label">Até quando</label>
-                        <input id="goal-due" type="date" wire:model="form.dueOn" class="field-input" @error('form.dueOn') aria-invalid="true" @enderror>
-                        @error('form.dueOn') <p class="field-error">{{ $message }}</p> @enderror
+                        <input id="goal-due" type="date" wire:model="form.dueOn" class="field-input" @invalid('form.dueOn')>
+                        @error('form.dueOn') <p id="{{ \App\Support\FieldError::id('form.dueOn') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
 
                 <div>
                     <label for="goal-account" class="field-label">Onde o dinheiro fica</label>
-                    <select id="goal-account" wire:model="form.accountId" class="field-input" @error('form.accountId') aria-invalid="true" @enderror>
+                    <select id="goal-account" wire:model="form.accountId" class="field-input" @invalid('form.accountId')>
                         <option value="">Registrar aportes à mão</option>
                         @foreach ($accounts as $account)
                             <option value="{{ $account->id }}">{{ $account->name }} (o saldo dela é o progresso)</option>
                         @endforeach
                     </select>
-                    @error('form.accountId') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.accountId') <p id="{{ \App\Support\FieldError::id('form.accountId') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div class="flex justify-end gap-2 pt-2">

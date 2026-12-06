@@ -33,7 +33,7 @@
                 <div class="card p-5">
                     <p class="text-sm font-medium text-ink-500">{{ $label }}</p>
                     <p class="mt-2 text-2xl font-semibold tracking-tight tabular-nums {{ $tone }}">{{ $value->format() }}</p>
-                    <p class="mt-1 text-xs text-ink-400">{{ $hint }}</p>
+                    <p class="mt-1 text-xs text-ink-500">{{ $hint }}</p>
                 </div>
             @endforeach
         </section>
@@ -56,7 +56,7 @@
                             <li>
                                 <div class="flex items-baseline justify-between gap-3 text-sm">
                                     <span class="truncate font-medium text-ink-800">{{ $line->name }}</span>
-                                    <span class="shrink-0 tabular-nums text-ink-600">{{ $line->spent->format() }} <span class="text-ink-400">· {{ number_format($line->share * 100, 0) }}%</span></span>
+                                    <span class="shrink-0 tabular-nums text-ink-600">{{ $line->spent->format() }} <span class="text-ink-500">· {{ number_format($line->share * 100, 0) }}%</span></span>
                                 </div>
                                 <div class="mt-1.5 h-2 rounded-full bg-ink-100" aria-hidden="true">
                                     <div class="h-2 rounded-full bg-expense-500" style="width: {{ max(2, round($line->share * 100, 1)) }}%"></div>

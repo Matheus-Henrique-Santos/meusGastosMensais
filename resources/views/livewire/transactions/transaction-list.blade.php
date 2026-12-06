@@ -94,7 +94,7 @@
         <div class="space-y-6 transition-opacity" wire:loading.class="opacity-60" wire:loading.attr="aria-busy" wire:target="previousMonth,nextMonth,accountFilter,categoryFilter,typeFilter,statusFilter" data-loading="list">
             @foreach ($days as $day => $entries)
                 <section wire:key="day-{{ $day }}">
-                    <h3 class="mb-2 px-1 text-xs font-semibold tracking-wide text-ink-400 uppercase">
+                    <h3 class="mb-2 px-1 text-xs font-semibold tracking-wide text-ink-500 uppercase">
                         {{ \Carbon\CarbonImmutable::parse($day)->locale('pt_BR')->translatedFormat('l, d \d\e F') }}
                     </h3>
                     <ul class="card divide-y divide-ink-100">
@@ -142,6 +142,8 @@
                                                 'bg-income-50 text-income-700 hover:bg-income-100' => $transaction->paid,
                                                 'bg-pending-50 text-pending-700 hover:bg-pending-100' => ! $transaction->paid,
                                             ])
+                                            aria-pressed="{{ $transaction->paid ? 'true' : 'false' }}"
+                                            aria-label="{{ $transaction->paid ? 'Pago' : 'Pendente' }}: {{ $transaction->description }}"
                                             title="Clique para marcar como {{ $transaction->paid ? 'pendente' : 'pago' }}">
                                         {{ $transaction->paid ? 'Pago' : 'Pendente' }}
                                     </button>
@@ -150,17 +152,17 @@
                                 {{-- On phones the actions get their own row, so the description keeps the width. --}}
                                 <div class="-mb-1 flex w-full shrink-0 justify-end gap-1 sm:mb-0 sm:w-auto" data-actions>
                                     @if ($transaction->isInstallment())
-                                        <button type="button" wire:click="refund({{ $transaction->id }})"
+                                        <button type="button" wire:click="refund({{ $transaction->id }})" aria-label="Estornar {{ $transaction->description }}"
                                                 wire:confirm="Estornar a compra? As parcelas ainda não faturadas serão canceladas."
                                                 class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Estornar</button>
                                     @else
-                                        <button type="button" wire:click="edit({{ $transaction->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                                        <button type="button" wire:click="edit({{ $transaction->id }})" aria-label="Editar {{ $transaction->description }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
                                     @endif
                                     @unless ($transaction->isTransfer())
                                         <a href="{{ route('rules.index', ['lancamento' => $transaction->id]) }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50" title="Criar uma regra a partir deste lançamento">Regra</a>
                                     @endunless
                                     @unless ($transaction->isInstallment())
-                                        <button type="button" wire:click="delete({{ $transaction->id }})"
+                                        <button type="button" wire:click="delete({{ $transaction->id }})" aria-label="Excluir {{ $transaction->description }}"
                                                 wire:confirm="{{ $transaction->isTransfer() ? 'Excluir esta transferência? As duas pontas serão removidas.' : 'Excluir este lançamento?' }}"
                                                 class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
                                     @endunless
@@ -181,7 +183,7 @@
             <form wire:submit="save" class="space-y-5" novalidate>
                 <fieldset>
                     <legend class="sr-only">Tipo</legend>
-                    <div class="grid grid-cols-3 gap-1 rounded-2xl bg-ink-100 p-1">
+                    <div role="radiogroup" aria-label="Tipo" class="grid grid-cols-3 gap-1 rounded-2xl bg-ink-100 p-1" @invalid('form.type')>
                         @foreach ($types as $type)
                             @php
                                 $selected = $form->type === $type->value;
@@ -189,7 +191,7 @@
                                 $locked = $form->transaction && ($editingTransfer xor $type === \App\Enums\TransactionType::Transfer);
                             @endphp
                             <label @class([
-                                'flex cursor-pointer items-center justify-center rounded-xl px-2 py-2 text-sm font-semibold transition has-disabled:cursor-not-allowed has-disabled:opacity-40',
+                                'flex cursor-pointer items-center justify-center rounded-xl px-2 py-2 text-sm font-semibold transition has-disabled:cursor-not-allowed has-disabled:opacity-40 has-focus-visible:ring-2 has-focus-visible:ring-brand-500 has-focus-visible:ring-offset-1',
                                 'bg-white text-ink-900 shadow-sm' => $selected,
                                 'text-ink-500 hover:text-ink-800' => ! $selected,
                             ])>
@@ -198,37 +200,37 @@
                             </label>
                         @endforeach
                     </div>
-                    @error('form.type') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('form.type') <p id="{{ \App\Support\FieldError::id('form.type') }}" class="field-error">{{ $message }}</p> @enderror
                 </fieldset>
 
                 <div>
                     <label for="transaction-description" class="field-label">Descrição</label>
                     <input id="transaction-description" type="text" wire:model="form.description" class="field-input" maxlength="140" autofocus
-                           placeholder="Ex.: Mercado, Salário, Aluguel" @error('form.description') aria-invalid="true" @enderror>
-                    @error('form.description') <p class="field-error">{{ $message }}</p> @enderror
+                           placeholder="Ex.: Mercado, Salário, Aluguel" @invalid('form.description')>
+                    @error('form.description') <p id="{{ \App\Support\FieldError::id('form.description') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label for="transaction-amount" class="field-label">Valor</label>
                         <div class="relative">
-                            <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-ink-400">R$</span>
+                            <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-ink-500">R$</span>
                             <input id="transaction-amount" type="text" inputmode="decimal" wire:model="form.amount" class="field-input pl-10 tabular-nums" placeholder="0,00"
-                                   @error('form.amount') aria-invalid="true" @enderror>
+                                   @invalid('form.amount')>
                         </div>
-                        @error('form.amount') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.amount') <p id="{{ \App\Support\FieldError::id('form.amount') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label for="transaction-date" class="field-label">Data</label>
-                        <input id="transaction-date" type="date" wire:model="form.occurredOn" class="field-input" @error('form.occurredOn') aria-invalid="true" @enderror>
-                        @error('form.occurredOn') <p class="field-error">{{ $message }}</p> @enderror
+                        <input id="transaction-date" type="date" wire:model="form.occurredOn" class="field-input" @invalid('form.occurredOn')>
+                        @error('form.occurredOn') <p id="{{ \App\Support\FieldError::id('form.occurredOn') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
 
                 <div @class(['grid gap-4', 'sm:grid-cols-2' => $form->type === 'transfer'])>
                     <div>
                         <label for="transaction-account" class="field-label">{{ $form->type === 'transfer' ? 'Sai de' : 'Conta' }}</label>
-                        <select id="transaction-account" wire:model.live="form.accountId" class="field-input" @error('form.accountId') aria-invalid="true" @enderror>
+                        <select id="transaction-account" wire:model.live="form.accountId" class="field-input" @invalid('form.accountId')>
                             <option value="">Escolha…</option>
                             @foreach ($accounts as $account)
                                 @if (! $account->isArchived() || (string) $account->id === $form->accountId)
@@ -236,13 +238,13 @@
                                 @endif
                             @endforeach
                         </select>
-                        @error('form.accountId') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.accountId') <p id="{{ \App\Support\FieldError::id('form.accountId') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
 
                     @if ($form->type === 'transfer')
                         <div>
                             <label for="transaction-to-account" class="field-label">Entra em</label>
-                            <select id="transaction-to-account" wire:model="form.toAccountId" class="field-input" @error('form.toAccountId') aria-invalid="true" @enderror>
+                            <select id="transaction-to-account" wire:model="form.toAccountId" class="field-input" @invalid('form.toAccountId')>
                                 <option value="">Escolha…</option>
                                 @foreach ($accounts as $account)
                                     @if (! $account->isArchived() || (string) $account->id === $form->toAccountId)
@@ -250,7 +252,7 @@
                                     @endif
                                 @endforeach
                             </select>
-                            @error('form.toAccountId') <p class="field-error">{{ $message }}</p> @enderror
+                            @error('form.toAccountId') <p id="{{ \App\Support\FieldError::id('form.toAccountId') }}" class="field-error">{{ $message }}</p> @enderror
                         </div>
                     @endif
                 </div>
@@ -258,7 +260,7 @@
                 @if ($form->type !== 'transfer')
                     <div>
                         <label for="transaction-category" class="field-label">Categoria</label>
-                        <select id="transaction-category" wire:model="form.categoryId" class="field-input" @error('form.categoryId') aria-invalid="true" @enderror>
+                        <select id="transaction-category" wire:model="form.categoryId" class="field-input" @invalid('form.categoryId')>
                             <option value="">Sem categoria</option>
                             @foreach ($categories->where('kind', \App\Enums\TransactionType::tryFrom($form->type)?->categoryKind()) as $category)
                                 <option value="{{ $category->id }}">{{ $category->name }}</option>
@@ -267,26 +269,26 @@
                                 @endforeach
                             @endforeach
                         </select>
-                        @error('form.categoryId') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.categoryId') <p id="{{ \App\Support\FieldError::id('form.categoryId') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 @endif
 
                 @if ($canSplit)
                     <div class="max-w-40">
                         <label for="transaction-installments" class="field-label">Parcelas</label>
-                        <select id="transaction-installments" wire:model="form.installments" class="field-input" @error('form.installments') aria-invalid="true" @enderror>
+                        <select id="transaction-installments" wire:model="form.installments" class="field-input" @invalid('form.installments')>
                             @foreach (range(1, \App\Finance\Ledger::MAX_INSTALLMENTS) as $n)
                                 <option value="{{ $n }}">{{ $n === 1 ? 'À vista' : $n.'×' }}</option>
                             @endforeach
                         </select>
-                        @error('form.installments') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.installments') <p id="{{ \App\Support\FieldError::id('form.installments') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 @endif
 
                 <label class="flex items-center gap-2 text-sm text-ink-700">
                     <input type="checkbox" wire:model="form.paid" class="size-4 rounded border-ink-300 text-brand-600 focus:ring-brand-200">
                     Já foi {{ $form->type === 'income' ? 'recebido' : 'pago' }}
-                    <span class="text-ink-400">(pendentes não entram no saldo)</span>
+                    <span class="text-ink-500">(pendentes não entram no saldo)</span>
                 </label>
 
                 <div class="flex justify-end gap-2 pt-2">

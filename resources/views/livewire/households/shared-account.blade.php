@@ -43,7 +43,7 @@
                             </p>
                             @if (in_array($transaction->id, $deletable, true))
                                 <button type="button" wire:click="delete({{ $transaction->id }})" wire:confirm="Excluir este lançamento?"
-                                        class="shrink-0 rounded-lg p-1.5 text-ink-400 hover:bg-expense-50 hover:text-expense-600" aria-label="Excluir {{ $transaction->description }}">
+                                        class="shrink-0 rounded-lg p-1.5 text-ink-500 hover:bg-expense-50 hover:text-expense-600" aria-label="Excluir {{ $transaction->description }}">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-4" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 7h12M9 7V5h6v2m-8 0l1 12h8l1-12" /></svg>
                                 </button>
                             @endif
@@ -71,27 +71,27 @@
                     <div>
                         <label for="shared-description" class="field-label">Descrição</label>
                         <input id="shared-description" type="text" wire:model="description" maxlength="140" class="field-input" placeholder="Ex.: Mercado"
-                               @error('description') aria-invalid="true" @enderror>
-                        @error('description') <p class="field-error">{{ $message }}</p> @enderror
+                               @invalid('description')>
+                        @error('description') <p id="{{ \App\Support\FieldError::id('description') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
 
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label for="shared-amount" class="field-label">Valor</label>
                             <input id="shared-amount" type="text" inputmode="decimal" wire:model="amount" class="field-input tabular-nums" placeholder="0,00"
-                                   @error('amount') aria-invalid="true" @enderror>
-                            @error('amount') <p class="field-error">{{ $message }}</p> @enderror
+                                   @invalid('amount')>
+                            @error('amount') <p id="{{ \App\Support\FieldError::id('amount') }}" class="field-error">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label for="shared-date" class="field-label">Data</label>
-                            <input id="shared-date" type="date" wire:model="occurredOn" class="field-input" @error('occurredOn') aria-invalid="true" @enderror>
-                            @error('occurredOn') <p class="field-error">{{ $message }}</p> @enderror
+                            <input id="shared-date" type="date" wire:model="occurredOn" class="field-input" @invalid('occurredOn')>
+                            @error('occurredOn') <p id="{{ \App\Support\FieldError::id('occurredOn') }}" class="field-error">{{ $message }}</p> @enderror
                         </div>
                     </div>
 
                     <div>
                         <label for="shared-category" class="field-label">Categoria</label>
-                        <select id="shared-category" wire:model="categoryId" class="field-input" @error('categoryId') aria-invalid="true" @enderror>
+                        <select id="shared-category" wire:model="categoryId" class="field-input" @invalid('categoryId')>
                             <option value="">Sem categoria</option>
                             @foreach ($categories as $category)
                                 <option value="{{ $category->id }}">{{ $category->name }}</option>
@@ -100,7 +100,7 @@
                                 @endforeach
                             @endforeach
                         </select>
-                        @error('categoryId') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('categoryId') <p id="{{ \App\Support\FieldError::id('categoryId') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
 
                     <label class="flex items-center gap-2 text-sm text-ink-700">

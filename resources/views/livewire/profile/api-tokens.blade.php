@@ -44,7 +44,7 @@
                                     @endif
                                 </p>
                             </div>
-                            <button type="button" wire:click="revoke({{ $token->id }})" wire:confirm="Revogar o token {{ $token->name }}? O que usa ele para de funcionar na hora."
+                            <button type="button" wire:click="revoke({{ $token->id }})" aria-label="Revogar {{ $token->name }}" wire:confirm="Revogar o token {{ $token->name }}? O que usa ele para de funcionar na hora."
                                     class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Revogar</button>
                         </li>
                     @endforeach
@@ -58,33 +58,33 @@
                 <div>
                     <label for="token-name" class="field-label">Nome</label>
                     <input id="token-name" type="text" wire:model="name" maxlength="60" class="field-input" placeholder="Ex.: Planilha de gastos"
-                           @error('name') aria-invalid="true" @enderror>
-                    @error('name') <p class="field-error">{{ $message }}</p> @enderror
+                           @invalid('name')>
+                    @error('name') <p id="{{ \App\Support\FieldError::id('name') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <fieldset>
                     <legend class="field-label">Permissões</legend>
-                    <div class="space-y-2">
+                    <div role="group" aria-label="Permissões" class="space-y-2" @invalid('abilities')>
                         @foreach ($options as $option)
                             <label class="flex items-center gap-2 text-sm text-ink-700">
                                 <input type="checkbox" wire:model="abilities" value="{{ $option->value }}" class="size-4 rounded border-ink-300 text-brand-600 focus:ring-brand-500">
-                                {{ $option->label() }} <code class="text-xs text-ink-400">{{ $option->value }}</code>
+                                {{ $option->label() }} <code class="text-xs text-ink-500">{{ $option->value }}</code>
                             </label>
                         @endforeach
                     </div>
-                    @error('abilities') <p class="field-error">{{ $message }}</p> @enderror
-                    @error('abilities.*') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('abilities') <p id="{{ \App\Support\FieldError::id('abilities') }}" class="field-error">{{ $message }}</p> @enderror
+                    @error('abilities.*') <p id="{{ \App\Support\FieldError::id('abilities.*') }}" class="field-error">{{ $message }}</p> @enderror
                 </fieldset>
 
                 <div>
                     <label for="token-expiry" class="field-label">Validade</label>
-                    <select id="token-expiry" wire:model="expiresInDays" class="field-input">
+                    <select @invalid('expiresInDays') id="token-expiry" wire:model="expiresInDays" class="field-input">
                         @foreach ($expiries as $days)
                             <option value="{{ $days }}">{{ $days }} dias</option>
                         @endforeach
                         <option value="">Sem validade</option>
                     </select>
-                    @error('expiresInDays') <p class="field-error">{{ $message }}</p> @enderror
+                    @error('expiresInDays') <p id="{{ \App\Support\FieldError::id('expiresInDays') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <x-button type="submit" class="w-full" wire:loading.attr="disabled" wire:target="create">Criar token</x-button>

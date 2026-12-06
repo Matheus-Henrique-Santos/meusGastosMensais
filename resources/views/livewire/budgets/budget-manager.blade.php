@@ -96,8 +96,8 @@
                             </p>
                         </div>
                         <div class="flex shrink-0 gap-1">
-                            <button type="button" wire:click="edit({{ $line->budget->id }})" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
-                            <button type="button" wire:click="delete({{ $line->budget->id }})" wire:confirm="Excluir este orçamento? Os lançamentos não mudam."
+                            <button type="button" wire:click="edit({{ $line->budget->id }})" aria-label="Editar {{ $line->budget->category->fullName() }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
+                            <button type="button" wire:click="delete({{ $line->budget->id }})" aria-label="Excluir {{ $line->budget->category->fullName() }}" wire:confirm="Excluir este orçamento? Os lançamentos não mudam."
                                     class="rounded-lg px-2 py-1 text-xs font-semibold text-expense-600 hover:bg-expense-50">Excluir</button>
                         </div>
                     </div>
@@ -115,7 +115,7 @@
                     @if ($form->budget)
                         <p class="field-input bg-ink-50 text-ink-600">{{ $editing }}</p>
                     @else
-                        <select id="budget-category" wire:model="form.categoryId" class="field-input" autofocus @error('form.categoryId') aria-invalid="true" @enderror>
+                        <select id="budget-category" wire:model="form.categoryId" class="field-input" autofocus @invalid('form.categoryId')>
                             <option value="">Escolha…</option>
                             @foreach ($categories as $category)
                                 <option value="{{ $category->id }}" @disabled(in_array($category->id, $budgeted, true))>{{ $category->name }}</option>
@@ -125,15 +125,15 @@
                             @endforeach
                         </select>
                         <p class="mt-1 text-xs text-ink-500">O orçamento de uma categoria inclui as subcategorias dela.</p>
-                        @error('form.categoryId') <p class="field-error">{{ $message }}</p> @enderror
+                        @error('form.categoryId') <p id="{{ \App\Support\FieldError::id('form.categoryId') }}" class="field-error">{{ $message }}</p> @enderror
                     @endif
                 </div>
 
                 <div>
                     <label for="budget-amount" class="field-label">Quanto pretende gastar em {{ $monthLabel }}</label>
                     <input id="budget-amount" type="text" inputmode="decimal" wire:model="form.amount" class="field-input tabular-nums" placeholder="0,00"
-                           @if ($form->budget) autofocus @endif @error('form.amount') aria-invalid="true" @enderror>
-                    @error('form.amount') <p class="field-error">{{ $message }}</p> @enderror
+                           @if ($form->budget) autofocus @endif @invalid('form.amount')>
+                    @error('form.amount') <p id="{{ \App\Support\FieldError::id('form.amount') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div class="flex justify-end gap-2 pt-2">

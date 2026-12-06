@@ -4,6 +4,7 @@ namespace App\Notifications\Channels;
 
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
+use DateTimeZone;
 use RuntimeException;
 
 /**
@@ -41,7 +42,7 @@ final class NotificaThrottled extends RuntimeException
         if (ctype_digit($value)) {
             $seconds = (int) $value;
         } else {
-            $date = DateTimeImmutable::createFromFormat(DATE_RFC7231, $value);
+            $date = DateTimeImmutable::createFromFormat(DATE_RFC7231, $value, new DateTimeZone('UTC')); // the format has a literal GMT
 
             if ($date === false) {
                 return self::DEFAULT_WAIT_SECONDS;

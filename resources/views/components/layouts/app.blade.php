@@ -24,6 +24,7 @@
             ['label' => 'Família', 'route' => 'households.index', 'icon' => 'M17 20v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1m18 0v-1a4 4 0 00-3-3.9M14 4.1a4 4 0 010 7.8M14 7a4 4 0 11-8 0 4 4 0 018 0z'],
             ['label' => 'Contas', 'route' => 'accounts.index', 'icon' => 'M3 10l9-6 9 6M5 10v8m4-8v8m6-8v8m4-8v8M3 20h18'],
             ['label' => 'Categorias', 'route' => 'categories.index', 'icon' => 'M4 6h7v7H4V6zm9 0h7v7h-7V6zM4 15h7v5H4v-5zm9 0h7v5h-7v-5z'],
+            ['label' => 'Avisos', 'route' => 'profile.alerts', 'icon' => 'M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 00-4-5.7V5a2 2 0 10-4 0v.3A6 6 0 006 11v3.2a2 2 0 01-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9'],
             ['label' => 'Tokens de API', 'route' => 'profile.tokens', 'icon' => 'M15 7a2 2 0 012 2m4 0a6 6 0 01-7.7 5.7L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.6a1 1 0 01.3-.7l6-6A6 6 0 1121 9z'],
         ];
     @endphp

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AlertChannel;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -16,6 +17,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $name
  * @property string|null $username
  * @property string $email
+ * @property string|null $phone DDD + number, digits only
+ * @property AlertChannel $alert_channel
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property Carbon $created_at
@@ -28,6 +31,9 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, Notifiable;
 
     protected $fillable = ['name', 'email', 'password'];
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['phone' => null, 'alert_channel' => 'email'];
 
     protected $hidden = ['password', 'remember_token'];
 
@@ -113,6 +119,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'alert_channel' => AlertChannel::class,
         ];
     }
 }

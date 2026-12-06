@@ -179,6 +179,20 @@
         </div>
     @endif
 
+    @if ($legacyRefund !== null)
+        <x-modal title="Estornar compra antiga" close="cancelLegacyRefund">
+            <p class="text-sm text-ink-700">
+                Esta compra foi lançada antes de o estorno creditar as parcelas já faturadas.
+                Se você já lançou esse crédito à mão, cancele só as parcelas futuras para não creditar duas vezes.
+            </p>
+            <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <x-button variant="secondary" wire:click="cancelLegacyRefund">Voltar</x-button>
+                <x-button variant="secondary" wire:click="refund({{ $legacyRefund }}, 'keep')" wire:loading.attr="disabled" wire:target="refund">Já lancei: só cancelar as futuras</x-button>
+                <x-button wire:click="refund({{ $legacyRefund }}, 'credit')" wire:loading.attr="disabled" wire:target="refund" autofocus>Creditar as faturadas</x-button>
+            </div>
+        </x-modal>
+    @endif
+
     @if ($showModal)
         @php
             $editingTransfer = (bool) $form->transaction?->isTransfer();

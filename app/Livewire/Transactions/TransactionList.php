@@ -100,6 +100,14 @@ class TransactionList extends Component
         $this->say(($isNew ? 'Lançamento criado: ' : 'Lançamento atualizado: ').$transaction->description.'.');
     }
 
+    /** Purchase (an old one) waiting for "was the credit already typed in?". */
+    public ?int $legacyRefund = null;
+
+    public function cancelLegacyRefund(): void
+    {
+        $this->legacyRefund = null;
+    }
+
     public function togglePaid(int $id, Ledger $ledger): void
     {
         $transaction = $this->findAuthorized($id, 'update');
@@ -115,10 +123,18 @@ class TransactionList extends Component
      * Refunds a card purchase in instalments: unbilled ones are cancelled, billed ones
      * come back as a credit on the open invoice.
      */
-    public function refund(int $id, Ledger $ledger): void
+    public function refund(int $id, Ledger $ledger, string $billed = 'ask'): void
     {
         $transaction = $this->findAuthorized($id, 'delete');
-        $refund = $ledger->refundInstallments($transaction, $this->user());
+
+        if ($billed === 'ask' && $ledger->refundNeedsConfirmation($transaction)) {
+            $this->legacyRefund = $id;
+
+            return;
+        }
+
+        $this->legacyRefund = null;
+        $refund = $ledger->refundInstallments($transaction, $this->user(), creditBilled: $billed !== 'keep');
 
         if ($refund->changedNothing()) {
             $this->complain('Esta compra já foi estornada.');

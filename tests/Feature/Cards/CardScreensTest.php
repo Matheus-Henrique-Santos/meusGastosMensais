@@ -258,3 +258,55 @@ it('never shows a budget below nothing spent when a refund outweighs the month',
     expect($line->spent->cents)->toBe(0)
         ->and($line->percent())->toBe(0);
 });
+
+it('asks before crediting the billed instalments of a purchase from before refund credits', function () {
+    config(['cards.refund_credit_since' => '2026-12-06T02:35:00-03:00']);
+    [$first] = cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3); // created on 05/12: legacy
+    [$other] = cardPurchase($this->user, $this->card, '90,00', '2026-11-20', 3, 'Cadeira');
+
+    $list = Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->call('refund', $first->id)
+        ->assertSet('legacyRefund', $first->id)
+        ->assertSee('Já lancei: só cancelar as futuras');
+
+    // Nothing happens until the person answers.
+    expect(Transaction::query()->where('installment_group', $first->installment_group)->count())->toBe(3)
+        ->and(Transaction::query()->whereNotNull('refund_of')->exists())->toBeFalse();
+
+    $list->call('refund', $first->id, 'keep')->assertSet('legacyRefund', null);
+    expect(Transaction::query()->where('installment_group', $first->installment_group)->count())->toBe(1)
+        ->and(Transaction::query()->whereNotNull('refund_of')->exists())->toBeFalse();
+
+    $list->call('refund', $other->id)->assertSet('legacyRefund', $other->id)
+        ->call('refund', $other->id, 'credit')->assertSet('legacyRefund', null);
+    expect(Transaction::query()->where('refund_of', $other->installment_group)->sole()->amount->cents)->toBe(3000);
+
+    // Purchases recorded after the rule are refunded straight away.
+    config(['cards.refund_credit_since' => '2026-12-01T00:00:00-03:00']);
+    [$new] = cardPurchase($this->user, $this->card, '60,00', '2026-11-20', 2, 'Mesa');
+    $list->call('refund', $new->id)->assertSet('legacyRefund', null);
+    expect(Transaction::query()->where('refund_of', $new->installment_group)->exists())->toBeTrue();
+});
+
+it('keeps an old card payment without invoice unlinked when it is edited', function () {
+    cardPurchase($this->user, $this->card, '150,00', '2026-11-20', 1); // December, closed and owing
+    $payment = app(Ledger::class)->save($this->user, new Entry(
+        TransactionType::Transfer, Money::parse('150,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id, toAccountId: $this->card->id,
+    ));
+    [, $in] = app(Ledger::class)->legs($payment);
+    $in->forceFill(['invoice_id' => null])->save(); // as recorded before payments were linked to invoices
+
+    app(Ledger::class)->save($this->user, new Entry(
+        TransactionType::Transfer, Money::parse('150,00'), CarbonImmutable::today(), 'Pagamento antigo', $this->checking->id, toAccountId: $this->card->id,
+    ), $payment);
+
+    expect($in->fresh()->invoice_id)->toBeNull();
+
+    [$december] = InvoiceSummary::forCard($this->card);
+    app(Ledger::class)->save($this->user, new Entry(
+        TransactionType::Transfer, Money::parse('150,00'), CarbonImmutable::today(), 'Pagamento antigo', $this->checking->id,
+        toAccountId: $this->card->id, invoiceId: $december->invoice->id,
+    ), $payment);
+
+    expect($in->fresh()->invoice_id)->toBe($december->invoice->id);
+});

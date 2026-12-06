@@ -259,15 +259,17 @@ class Ledger
      * already billed come back as one credit on the invoice open today, in the purchase's
      * category so budgets and reports see the money returned. Running it again for the
      * same purchase changes nothing. The credit is recorded as made by $actor (who
-     * clicked "Estornar"), the purchase's owner when not given.
+     * clicked "Estornar"), the purchase's owner when not given. With $creditBilled false
+     * only the unbilled instalments are cancelled (for purchases from before this rule,
+     * whose credit the person may already have typed in by hand).
      */
-    public function refundInstallments(Transaction $transaction, ?User $actor = null): Refund
+    public function refundInstallments(Transaction $transaction, ?User $actor = null, bool $creditBilled = true): Refund
     {
         if (! $transaction->isInstallment()) {
             return new Refund(0, Money::zero());
         }
 
-        return DB::transaction(function () use ($transaction, $actor): Refund {
+        return DB::transaction(function () use ($transaction, $actor, $creditBilled): Refund {
             $group = (string) $transaction->installment_group;
             $today = CarbonImmutable::today();
 
@@ -279,7 +281,7 @@ class Ledger
                 ->whereHas('invoice', fn ($query) => $query->whereDate('closing_on', '>', $today))
                 ->delete();
 
-            if (Transaction::query()->where('refund_of', $group)->exists()) {
+            if (! $creditBilled || Transaction::query()->where('refund_of', $group)->exists()) {
                 return new Refund($cancelled, Money::zero());
             }
 
@@ -314,6 +316,27 @@ class Ledger
 
             return new Refund($cancelled, $credit, $refund->invoice);
         });
+    }
+
+    /**
+     * Purchases recorded before refunds started crediting billed instalments
+     * (config cards.refund_credit_since): the person may have typed that credit in by
+     * hand, so refunding asks before crediting again. False once credited.
+     */
+    public function refundNeedsConfirmation(Transaction $transaction): bool
+    {
+        if (! $transaction->isInstallment()) {
+            return false;
+        }
+
+        $group = (string) $transaction->installment_group;
+        $since = CarbonImmutable::parse((string) config('cards.refund_credit_since'));
+
+        return Transaction::query()->where('installment_group', $group)->where('created_at', '<', $since)->exists()
+            && Transaction::query()->where('installment_group', $group)
+                ->whereHas('invoice', fn ($query) => $query->whereDate('closing_on', '<=', CarbonImmutable::today()))
+                ->exists()
+            && ! Transaction::query()->where('refund_of', $group)->exists();
     }
 
     /**
@@ -505,8 +528,10 @@ class Ledger
             return $chosen;
         }
 
-        if ($in->exists && $in->account_id === $to->id && $in->invoice_id !== null) {
-            return CreditCardInvoice::query()->find($in->invoice_id);
+        if ($in->exists && $in->account_id === $to->id) {
+            // Editing a payment keeps its invoice; one recorded before payments were linked
+            // to invoices (none) stays unlinked unless an invoice is chosen explicitly.
+            return $in->invoice_id !== null ? CreditCardInvoice::query()->find($in->invoice_id) : null;
         }
 
         foreach (InvoiceSummary::forCard($to) as $summary) {

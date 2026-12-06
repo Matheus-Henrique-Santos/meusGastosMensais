@@ -130,6 +130,16 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile("$PWD/dev.ps1", [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $errors | ForEach-Object { Write-Host $_ }; exit 1 }'
 
+      - name: PSScriptAnalyzer finds no errors in dev.ps1
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
+            Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          }
+          $findings = Invoke-ScriptAnalyzer -Path ./dev.ps1 -Severity Error, ParseError
+          $findings | Format-Table -AutoSize | Out-String | Write-Host
+          if ($findings) { exit 1 }
+
       - name: Both scripts refuse a busy port and honour .env
         run: |
           # A fake docker records the ports handed to "compose up" and stops there.
@@ -164,8 +174,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build and start the stack
-        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Start the stack exactly as on a developer machine (./dev.sh)
+        run: ./dev.sh
 
       - name: Web app answers with compiled assets
         run: |
@@ -175,6 +185,18 @@ jobs:
           asset=$(grep -o '/build/assets/app-[^"]*\.css' login.html | head -n 1)
           test -n "$asset"
           curl -fsS "http://localhost:8020$asset" > /dev/null
+
+      - name: The development login signs in
+        run: |
+          jar=$(mktemp)
+          token=$(curl -fsS -c "$jar" http://localhost:8020/entrar | grep -o 'name="_token" value="[^"]*"' | head -n 1 | sed 's/.*value="//;s/"$//')
+          test -n "$token"
+          location=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$jar" -c "$jar" \
+            --data-urlencode "_token=$token" --data-urlencode "login=Matheus" --data-urlencode "password=123" \
+            http://localhost:8020/entrar)
+          echo "Redirected to: $location"
+          case "$location" in */painel) ;; *) exit 1 ;; esac
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" http://localhost:8020/painel)" = "200"
 
       - name: API answers with a token and refuses without one
         run: |

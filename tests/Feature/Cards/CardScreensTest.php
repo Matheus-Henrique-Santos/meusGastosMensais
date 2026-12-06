@@ -3,6 +3,7 @@
 use App\Enums\AccountType;
 use App\Enums\TransactionType;
 use App\Finance\Entry;
+use App\Finance\InvalidEntry;
 use App\Finance\InvoiceStatus;
 use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
@@ -108,7 +109,7 @@ it('hides edit on a refund credit and refuses to change it', function () {
         ->assertDontSee('aria-label="Editar Estorno: Notebook"', false);
 
     expect(fn () => app(Ledger::class)->save($this->user, new Entry(TransactionType::Expense, Money::parse('1,00'), CarbonImmutable::today(), 'x', $this->card->id), $credit))
-        ->toThrow(\App\Finance\InvalidEntry::class, 'estorno não é editado');
+        ->toThrow(InvalidEntry::class, 'estorno não é editado');
 });
 
 it('pays an invoice from the common transfer modal, linked to the invoice picked or the oldest one owing', function () {

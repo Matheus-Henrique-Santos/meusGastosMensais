@@ -155,10 +155,10 @@ it('links a plain transfer into the card to the oldest invoice still owing, or t
     ));
 
     [, $in] = $this->ledger->legs($transfer('80,00'));
-    expect($in->invoice->reference_month->toDateString())->toBe('2026-12-01');
+    expect($in->load('invoice')->invoice->reference_month->toDateString())->toBe('2026-12-01');
 
     [, $ahead] = $this->ledger->legs($transfer('5,00'));
-    expect($ahead->invoice->reference_month->toDateString())->toBe('2027-01-01');
+    expect($ahead->load('invoice')->invoice->reference_month->toDateString())->toBe('2027-01-01');
 
     $other = Account::factory()->for($this->user)->creditCard(closingDay: 10, dueDay: 20, limit: '100,00')->create();
     $savings = Account::factory()->for($this->user)->create();
@@ -225,10 +225,10 @@ it('stops counting an invoice payment once the transfer is edited to another acc
     expect($december->paid->format())->toBe('R$ 0,00')
         ->and(Transaction::query()->where('account_id', $savings->id)->sole()->invoice_id)->toBeNull();
 
-    // Back to the card: the leg is a plain transfer again, not tied to an invoice.
+    // Back to the card: money into a card always pays an invoice, here the one still owing.
     $this->ledger->save($this->user, new Entry(TransactionType::Transfer, Money::parse('50,00'), CarbonImmutable::today(), 'Pagamento', $this->checking->id, toAccountId: $this->card->id), $payment->fresh());
 
-    expect(Transaction::query()->where('account_id', $this->card->id)->where('type', TransactionType::Transfer)->sole()->invoice_id)->toBeNull();
+    expect(Transaction::query()->where('account_id', $this->card->id)->where('type', TransactionType::Transfer)->sole()->invoice_id)->toBe($december->invoice->id);
 });
 
 it('keeps the invoice when an invoice payment is edited on the same card', function () {

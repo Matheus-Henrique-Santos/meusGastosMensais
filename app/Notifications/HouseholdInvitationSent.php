@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Enums\HouseholdRole;
 use App\Models\HouseholdInvitation;
+use App\Notifications\Channels\DeliversThroughNotifica;
 use App\Notifications\Channels\NotificaMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -16,6 +17,7 @@ use Illuminate\Notifications\Notification;
  */
 class HouseholdInvitationSent extends Notification implements ShouldQueue
 {
+    use DeliversThroughNotifica;
     use Queueable;
 
     public function __construct(

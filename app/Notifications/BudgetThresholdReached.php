@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Notifications\Channels\DeliversThroughNotifica;
 use App\Notifications\Channels\NotificaMessage;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
@@ -16,6 +17,7 @@ use Illuminate\Notifications\Notification;
  */
 class BudgetThresholdReached extends Notification implements ShouldQueue
 {
+    use DeliversThroughNotifica;
     use Queueable;
 
     public function __construct(

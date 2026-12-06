@@ -18,6 +18,9 @@ use Throwable;
  *   with Idempotency-Key = dedupe_key → 202 {id} | 4xx {error: {code, message}} | 5xx.
  * Connection errors and 5xx are retried under the same key, so a retry never
  * sends twice; whatever still fails throws, and the queued notification retries.
+ * 408/429 throw NotificaThrottled (back to the queue for Retry-After) and any other
+ * 4xx NotificaRejected (fails for good); see NotificaDelivery. Exception messages
+ * never carry the response body or the recipient.
  */
 final class NotificaApiChannel
 {
@@ -55,11 +58,25 @@ final class NotificaApiChannel
                 )
                 ->post('/v1/messages', $message->toArray());
         } catch (ConnectionException $exception) {
-            throw new RuntimeException('notifica-api fora do ar: '.$exception->getMessage(), previous: $exception);
+            throw new RuntimeException('notifica-api fora do ar.', previous: $exception);
         }
 
-        if ($response->failed()) {
-            throw new RuntimeException("notifica-api recusou a mensagem ({$response->status()}): ".mb_substr($response->body(), 0, 300));
+        if ($response->successful()) {
+            return;
         }
+
+        $status = $response->status();
+
+        if (in_array($status, [408, 429], true)) {
+            throw NotificaThrottled::fromHeader($status, $response->header('Retry-After'));
+        }
+
+        if ($response->clientError()) {
+            $code = $response->json('error.code');
+
+            throw new NotificaRejected($status, is_string($code) && preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $code) === 1 ? $code : null);
+        }
+
+        throw new RuntimeException("notifica-api indisponível ({$status}).");
     }
 }

@@ -4,6 +4,7 @@ namespace App\Livewire\Transactions;
 
 use App\Enums\TransactionType;
 use App\Finance\AccountBalances;
+use App\Finance\InvalidEntry;
 use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
 use App\Finance\MonthlySummary;
@@ -102,7 +103,12 @@ class TransactionList extends Component
     public function togglePaid(int $id, Ledger $ledger): void
     {
         $transaction = $this->findAuthorized($id, 'update');
-        $ledger->setPaid($transaction, ! $transaction->paid);
+
+        try {
+            $ledger->setPaid($transaction, ! $transaction->paid);
+        } catch (InvalidEntry $e) {
+            $this->complain($e->getMessage());
+        }
     }
 
     /**
@@ -112,7 +118,7 @@ class TransactionList extends Component
     public function refund(int $id, Ledger $ledger): void
     {
         $transaction = $this->findAuthorized($id, 'delete');
-        $refund = $ledger->refundInstallments($transaction);
+        $refund = $ledger->refundInstallments($transaction, $this->user());
 
         if ($refund->changedNothing()) {
             $this->complain('Esta compra já foi estornada.');

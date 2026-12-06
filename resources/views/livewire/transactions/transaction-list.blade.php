@@ -136,17 +136,21 @@
                                     <p @class(['font-semibold tabular-nums', 'text-income-600' => $incoming && ! $transaction->isTransfer(), 'text-expense-600' => ! $incoming && ! $transaction->isTransfer(), 'text-ink-700' => $transaction->isTransfer()])>
                                         {{ $transaction->amount->format() }}
                                     </p>
-                                    <button type="button" wire:click="togglePaid({{ $transaction->id }})"
-                                            @class([
-                                                'mt-0.5 rounded-full px-2 py-0.5 text-xs font-semibold transition',
-                                                'bg-income-50 text-income-700 hover:bg-income-100' => $transaction->paid,
-                                                'bg-pending-50 text-pending-700 hover:bg-pending-100' => ! $transaction->paid,
-                                            ])
-                                            aria-pressed="{{ $transaction->paid ? 'true' : 'false' }}"
-                                            aria-label="{{ $transaction->paid ? 'Pago' : 'Pendente' }}: {{ $transaction->description }}"
-                                            title="Clique para marcar como {{ $transaction->paid ? 'pendente' : 'pago' }}">
-                                        {{ $transaction->paid ? 'Pago' : 'Pendente' }}
-                                    </button>
+                                    @if ($transaction->isRefundCredit())
+                                        <span class="mt-0.5 inline-block rounded-full bg-income-50 px-2 py-0.5 text-xs font-semibold text-income-700" title="Estorno devolvido pelo cartão">Pago</span>
+                                    @else
+                                        <button type="button" wire:click="togglePaid({{ $transaction->id }})"
+                                                @class([
+                                                    'mt-0.5 rounded-full px-2 py-0.5 text-xs font-semibold transition',
+                                                    'bg-income-50 text-income-700 hover:bg-income-100' => $transaction->paid,
+                                                    'bg-pending-50 text-pending-700 hover:bg-pending-100' => ! $transaction->paid,
+                                                ])
+                                                aria-pressed="{{ $transaction->paid ? 'true' : 'false' }}"
+                                                aria-label="{{ $transaction->paid ? 'Pago' : 'Pendente' }}: {{ $transaction->description }}"
+                                                title="Clique para marcar como {{ $transaction->paid ? 'pendente' : 'pago' }}">
+                                            {{ $transaction->paid ? 'Pago' : 'Pendente' }}
+                                        </button>
+                                    @endif
                                 </div>
 
                                 {{-- On phones the actions get their own row, so the description keeps the width. --}}
@@ -158,7 +162,7 @@
                                     @elseif (! $transaction->isRefundCredit())
                                         <button type="button" wire:click="edit({{ $transaction->id }})" aria-label="Editar {{ $transaction->description }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-100">Editar</button>
                                     @endif
-                                    @unless ($transaction->isTransfer())
+                                    @unless ($transaction->isTransfer() || $transaction->isRefundCredit())
                                         <a href="{{ route('rules.index', ['lancamento' => $transaction->id]) }}" class="rounded-lg px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50" title="Criar uma regra a partir deste lançamento">Regra</a>
                                     @endunless
                                     @unless ($transaction->isInstallment())

@@ -258,15 +258,16 @@ class Ledger
      * billed yet (on invoices still open or in the future) are cancelled, and the ones
      * already billed come back as one credit on the invoice open today, in the purchase's
      * category so budgets and reports see the money returned. Running it again for the
-     * same purchase changes nothing.
+     * same purchase changes nothing. The credit is recorded as made by $actor (who
+     * clicked "Estornar"), the purchase's owner when not given.
      */
-    public function refundInstallments(Transaction $transaction): Refund
+    public function refundInstallments(Transaction $transaction, ?User $actor = null): Refund
     {
         if (! $transaction->isInstallment()) {
             return new Refund(0, Money::zero());
         }
 
-        return DB::transaction(function () use ($transaction): Refund {
+        return DB::transaction(function () use ($transaction, $actor): Refund {
             $group = (string) $transaction->installment_group;
             $today = CarbonImmutable::today();
 
@@ -297,7 +298,7 @@ class Ledger
 
             $refund = new Transaction;
             $refund->user()->associate($first->user_id);
-            $refund->created_by = $first->user_id;
+            $refund->created_by = $actor->id ?? $first->user_id;
             $refund->account()->associate($card);
             $refund->category()->associate($first->category_id);
             $refund->invoice()->associate($this->invoice($card, $cycle, $cycle->invoiceMonthFor($today)));
@@ -359,6 +360,11 @@ class Ledger
      */
     public function setPaid(Transaction $transaction, bool $paid): void
     {
+        // A refund credit is money the card issuer already gave back: never "pending".
+        if (! $paid && $transaction->isRefundCredit()) {
+            throw InvalidEntry::refundAlwaysPaid();
+        }
+
         $query = $transaction->transfer_id !== null
             ? Transaction::query()->where('transfer_id', $transaction->transfer_id)
             : Transaction::query()->whereKey($transaction->id);

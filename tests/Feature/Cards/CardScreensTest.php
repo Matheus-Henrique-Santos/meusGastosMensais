@@ -2,6 +2,8 @@
 
 use App\Enums\AccountType;
 use App\Enums\TransactionType;
+use App\Finance\BudgetReport;
+use App\Finance\Categorizer;
 use App\Finance\Entry;
 use App\Finance\InvalidEntry;
 use App\Finance\InvoiceStatus;
@@ -11,6 +13,9 @@ use App\Livewire\Accounts\AccountManager;
 use App\Livewire\Cards\CardInvoices;
 use App\Livewire\Transactions\TransactionList;
 use App\Models\Account;
+use App\Models\Budget;
+use App\Models\CategorizationRule;
+use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
@@ -206,4 +211,50 @@ it('answers 404 for cards of someone else and for accounts that are not cards', 
 
     $this->actingAs($this->user)->get(route('cards.show', $foreign))->assertNotFound();
     $this->actingAs($this->user)->get(route('cards.show', $this->checking))->assertNotFound();
+});
+
+it('keeps a refund credit paid, out of rules and recorded as made by who refunded', function () {
+    [$first] = cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3);
+
+    Livewire::actingAs($this->user)->test(TransactionList::class)->call('refund', $first->id);
+    $credit = Transaction::query()->whereNotNull('refund_of')->sole();
+
+    Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->assertDontSee(route('rules.index', ['lancamento' => $credit->id]), false)
+        ->assertDontSee('wire:click="togglePaid('.$credit->id.')"', false)
+        ->call('togglePaid', $credit->id)
+        ->assertSet('problem', 'Um estorno já foi devolvido pelo cartão e não fica pendente.');
+
+    expect($credit->fresh()->paid)->toBeTrue()
+        ->and($credit->created_by)->toBe($this->user->id);
+
+    // A rule matching its description never files the credit (it mirrors the purchase).
+    CategorizationRule::factory()->create([
+        'category_id' => Category::factory()->for($this->user)->create()->id,
+        'contains' => 'estorno',
+    ]);
+    expect(Categorizer::for($this->user)->applyToUncategorized())->toBe(0)
+        ->and($credit->fresh()->category_id)->toBeNull();
+});
+
+it('records the refund credit as made by the member who refunded', function () {
+    [$first] = cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3);
+    $member = User::factory()->create();
+
+    app(Ledger::class)->refundInstallments($first, $member);
+
+    expect(Transaction::query()->whereNotNull('refund_of')->sole()->created_by)->toBe($member->id);
+});
+
+it('never shows a budget below nothing spent when a refund outweighs the month', function () {
+    $category = Category::factory()->for($this->user)->create(['name' => 'Eletrônicos']);
+    Budget::factory()->for($category)->create(['user_id' => $this->user->id, 'month' => '2026-12-01', 'amount' => Money::parse('100,00')]);
+    // 3 × 100,00 from 20/11: the 1st is billed on the December invoice (closed on the 3rd).
+    [$first] = app(Ledger::class)->purchase($this->user, new Entry(TransactionType::Expense, Money::parse('300,00'), CarbonImmutable::parse('2026-11-20'), 'Notebook', $this->card->id, $category->id), 3);
+
+    app(Ledger::class)->refundInstallments($first);
+
+    $line = BudgetReport::for($this->user, CarbonImmutable::parse('2026-12-01'))->sole();
+    expect($line->spent->cents)->toBe(0)
+        ->and($line->percent())->toBe(0);
 });

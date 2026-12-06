@@ -73,6 +73,8 @@ final class Categorizer
         Transaction::query()
             ->where('user_id', $this->userId)
             ->whereNull('category_id')
+            // A refund credit mirrors its purchase; a rule never re-files it.
+            ->whereNull('refund_of')
             ->whereIn('type', [TransactionType::Income, TransactionType::Expense])
             ->select(['id', 'account_id', 'amount', 'description'])
             ->chunkById(500, function (Collection $transactions) use (&$changed): void {

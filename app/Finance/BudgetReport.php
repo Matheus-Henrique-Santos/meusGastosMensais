@@ -67,7 +67,8 @@ final class BudgetReport
                 }
             }
 
-            return new BudgetLine($budget, Money::fromCents($cents));
+            // Refunds lower the month's spending, but never below nothing spent.
+            return new BudgetLine($budget, Money::fromCents(max(0, $cents)));
         });
     }
 }

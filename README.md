@@ -115,6 +115,8 @@ cd meus-gastos
 powershell -ExecutionPolicy Bypass -File .\dev.ps1
 ```
 
+Funciona no Windows PowerShell 5.1 (o que vem no Windows) e no PowerShell 7. Nos exemplos com `curl`, use `curl.exe` no PowerShell: lá `curl` é apelido do `Invoke-WebRequest` e aceita outros parâmetros.
+
 **WSL / Linux** — Docker Desktop com a integração WSL ligada para a sua distribuição (ou Docker Engine):
 
 ```bash

@@ -1,3 +1,4 @@
+#Requires -Version 5.1
 # Meus Gastos local no Windows com Docker Desktop (backend WSL2), em um comando:
 #   .\dev.ps1                 sobe a stack (o mesmo que -Acao Up)
 #   .\dev.ps1 -Acao Down      para a stack (o banco e mantido)
@@ -20,6 +21,21 @@ Set-Location -Path $PSScriptRoot
 function Fail([string] $Message) {
     Write-Host "ERRO: $Message" -ForegroundColor Red
     exit 1
+}
+
+# No Windows PowerShell 5.1, o stderr de um comando nativo redirecionado vira
+# erro (NativeCommandError) e, com ErrorActionPreference = Stop, derruba o
+# script antes da mensagem amigavel. As sondagens rodam com Continue e decidem
+# so pelo codigo de saida (comando inexistente tambem conta como falha).
+function Invoke-Sondagem([scriptblock] $Bloco) {
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = -1
+    try {
+        $saida = & $Bloco 2> $null
+    } catch {
+        return @{ Ok = $false; Saida = $null }
+    }
+    return @{ Ok = ($LASTEXITCODE -eq 0); Saida = $saida }
 }
 
 # Mesma precedencia do Docker Compose: variavel de ambiente > .env > padrao do compose.yaml.
@@ -62,7 +78,7 @@ function Test-AppAnswer {
 
 function Start-Stack {
     # Se a stack deste projeto ja esta no ar, as portas sao dela; senao precisam estar livres.
-    $running = docker compose ps --status running -q app 2> $null
+    $running = (Invoke-Sondagem { docker compose ps --status running -q app }).Saida
     if (-not $running) {
         foreach ($port in @($AppPort, $MailPort)) {
             if (Test-PortInUse ([int] $port)) {
@@ -101,11 +117,9 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Fail 'Docker nao encontrado. Instale o Docker Desktop (https://www.docker.com/products/docker-desktop/) com o backend WSL2.'
 }
 
-docker compose version *> $null
-if ($LASTEXITCODE -ne 0) { Fail "Docker Compose v2 nao encontrado ('docker compose'). Atualize o Docker Desktop." }
+if (-not (Invoke-Sondagem { docker compose version }).Ok) { Fail "Docker Compose v2 nao encontrado ('docker compose'). Atualize o Docker Desktop." }
 
-docker info *> $null
-if ($LASTEXITCODE -ne 0) { Fail 'O Docker Desktop nao esta rodando. Abra-o, espere ficar "running" e tente de novo.' }
+if (-not (Invoke-Sondagem { docker info }).Ok) { Fail 'O Docker Desktop nao esta rodando. Abra-o, espere ficar "running" e tente de novo.' }
 
 if (-not (Test-Path '.env')) {
     Copy-Item '.env.example' '.env'

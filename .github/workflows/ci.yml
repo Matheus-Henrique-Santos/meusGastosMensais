@@ -292,6 +292,71 @@ jobs:
         if: failure()
         run: docker compose logs --no-color
 
+  eco:
+    name: Ecosystem e2e (notifica-api)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # The service is built from its public source (no registry needed).
+      - uses: actions/checkout@v5
+        with:
+          repository: Matheus-Henrique-Santos/notifica-api
+          path: .eco/notifica-api
+
+      - name: Start notifica-api and join it to the "eco" network
+        run: |
+          docker network create eco
+          docker compose -f .eco/notifica-api/compose.yaml up -d --build --wait --wait-timeout 300
+          docker network connect --alias notifica eco "$(docker compose -f .eco/notifica-api/compose.yaml ps -q api)"
+
+      - name: Register the Meus Gastos templates in notifica-api
+        run: |
+          put() {
+            curl -fsS -X PUT "http://127.0.0.1:8090/v1/templates/$1" \
+              -H 'Authorization: Bearer nt_dev_matheus_123' -H 'Content-Type: application/json' -d "$2" > /dev/null
+          }
+          put budget_alert '{"subject":"{{.headline}}","text":"{{.headline}}. Gasto: {{.spent}} de {{.planned}} planejados para {{.category}}. {{.url}}","html":"<p><b>{{.headline}}</b></p><p>Gasto: {{.spent}} de {{.planned}} planejados para {{.category}}.</p><p><a href=\"{{.url}}\">Ver orçamentos</a></p>"}'
+          put household_invitation '{"subject":"{{.inviter}} convidou você para {{.household}}","text":"{{.inviter}} convidou você para {{.household}} como {{.role}}. Aceite em {{.days_valid}} dias: {{.url}}","html":"<p>{{.inviter}} convidou você para <b>{{.household}}</b> como {{.role}}.</p><p><a href=\"{{.url}}\">Aceitar</a> (vale {{.days_valid}} dias)</p>"}'
+
+      - name: Start Meus Gastos with ALERTS_DRIVER=notifica-api
+        run: docker compose -f compose.yaml -f compose.eco.yaml up -d --build --wait --wait-timeout 300
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Main flows, then the alerts through notifica-api
+        working-directory: e2e
+        env:
+          ECO: '1'
+        run: npx playwright test
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eco-e2e-screenshots
+          path: |
+            e2e/screenshots
+            e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker compose -f compose.yaml -f compose.eco.yaml logs --no-color --tail 200
+          docker compose -f .eco/notifica-api/compose.yaml logs --no-color --tail 100 api
+
   audit:
     name: Dependency audit (high/critical fail)
     runs-on: ubuntu-latest

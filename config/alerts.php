@@ -10,7 +10,7 @@ return [
     'driver' => env('ALERTS_DRIVER', 'mail'),
 
     'notifica_api' => [
-        'url' => rtrim((string) env('NOTIFICA_API_URL', 'http://localhost:8075'), '/'),
+        'url' => rtrim((string) env('NOTIFICA_API_URL', 'http://localhost:8090'), '/'),
         'key' => env('NOTIFICA_API_KEY'),
         'timeout' => (int) env('NOTIFICA_API_TIMEOUT', 5),
         // Extra attempts on connection errors and 5xx answers (same Idempotency-Key).

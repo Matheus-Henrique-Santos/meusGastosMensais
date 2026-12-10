@@ -175,6 +175,8 @@ Os testes rodam contra PostgreSQL (o banco de `meus_gastos_test`, configurado no
 
 Os fluxos principais também rodam no navegador com Playwright (pasta `e2e/`) contra a stack Docker: login como Matheus, conta nova, despesa/transferência/receita com saldo conferido, importação OFX (2ª vez reconhece os repetidos), orçamento, token de API criado na tela e usado na API, e as telas no celular. Para rodar localmente com a stack no ar: `cd e2e && npm ci && npx playwright install chromium && npx playwright test`.
 
+Um segundo job (**Ecosystem e2e**) liga o app ao [notifica-api](https://github.com/Matheus-Henrique-Santos/notifica-api) de verdade, construído do código-fonte: `ALERTS_DRIVER=notifica-api`, rede Docker `eco` (`compose.eco.yaml`) e os templates `budget_alert` e `household_invitation` registrados pela API antes de subir o app. Ele roda os fluxos principais e depois `e2e/tests/services.spec.ts` (`ECO=1`): um orçamento estourado vira mensagem no serviço e chega ao Mailpit **do notifica-api** (e não ao do app), e reenviar o mesmo aviso — como faria uma nova tentativa da fila, com a mesma `Idempotency-Key` — devolve a mensagem original (200) já `sent`, sem um segundo e-mail. Para repetir na sua máquina, siga os comandos do topo de `compose.eco.yaml`.
+
 ## Licença
 
 MIT

@@ -1,0 +1,37 @@
+# Meus Gastos plugged into the shared notifications service (notifica-api).
+# Used by the "Ecosystem e2e" CI job; it also works on a developer machine:
+#
+#   docker network create eco
+#   (in the notifica-api repo) docker compose up -d --build --wait
+#   docker network connect --alias notifica eco notifica-api-api-1
+#   (register the budget_alert template, see the CI job)
+#   docker compose -f compose.yaml -f compose.eco.yaml up -d --build --wait
+#
+# nt_dev_matheus_123 is the public development key notifica-api prints on "./dev.sh";
+# the service refuses it in production.
+
+x-eco-env: &eco-env
+  ALERTS_DRIVER: notifica-api
+  NOTIFICA_API_URL: http://notifica:8090
+  NOTIFICA_API_KEY: nt_dev_matheus_123
+
+services:
+  app:
+    environment:
+      <<: *eco-env
+    networks: [default, eco]
+
+  queue:
+    environment:
+      <<: *eco-env
+    networks: [default, eco]
+
+  scheduler:
+    environment:
+      <<: *eco-env
+    networks: [default, eco]
+
+networks:
+  eco:
+    name: eco
+    external: true

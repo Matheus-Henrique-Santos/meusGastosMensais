@@ -93,7 +93,7 @@ it('falls back to e-mail through notifica-api when WhatsApp has no mobile number
 
 it('retries 5xx under the same key and fails loudly on a refused message', function () {
     notificaOn();
-    Http::fake(['notifica.test/v1/messages' => Http::sequence()->push('busy', 503)->push(['id' => 'msg_1'], 202)->push(['error' => ['code' => 'bad_template']], 422)]);
+    Http::fake(['notifica.test/v1/messages' => Http::sequence()->push('busy', 503)->push(['id' => 'msg_1'], 202)->push(['type' => 'about:blank', 'title' => 'Unprocessable Entity', 'status' => 422, 'code' => 'unknown_template'], 422, ['Content-Type' => 'application/problem+json'])]);
     $notification = new BudgetThresholdReached('Alimentação', '2026-12', 80, 8000, 10000);
     $notification->id = 'fixed-id';
 
@@ -102,7 +102,7 @@ it('retries 5xx under the same key and fails loudly on a refused message', funct
     $keys = Http::recorded()->map(fn (array $pair): string => $pair[0]->header('Idempotency-Key')[0])->unique();
     expect($keys->all())->toBe(['budget-alert:fixed-id']);
 
-    expect(fn () => (new NotificaApiChannel)->send($this->user, $notification))->toThrow(RuntimeException::class, '422');
+    expect(fn () => (new NotificaApiChannel)->send($this->user, $notification))->toThrow(RuntimeException::class, '422 unknown_template');
 });
 
 it('sends household invitations by e-mail through notifica-api', function () {

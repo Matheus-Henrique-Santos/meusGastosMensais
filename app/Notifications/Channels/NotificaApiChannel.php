@@ -15,7 +15,8 @@ use Throwable;
  *
  * Contract used (notifica-api v1, bearer API key "nt_…"):
  * - POST /v1/messages {channel, to, template, data, dedupe_key}
- *   with Idempotency-Key = dedupe_key → 202 {id} | 4xx {error: {code, message}} | 5xx.
+ *   with Idempotency-Key = dedupe_key → 202 {id} (200 when deduplicated or suppressed)
+ *   | 4xx application/problem+json {type, title, status, code, detail} | 5xx.
  * Connection errors and 5xx are retried under the same key, so a retry never
  * sends twice; whatever still fails throws, and the queued notification retries.
  * 408/429 throw NotificaThrottled (back to the queue for Retry-After) and any other
@@ -72,7 +73,7 @@ final class NotificaApiChannel
         }
 
         if ($response->clientError()) {
-            $code = $response->json('error.code');
+            $code = $response->json('code');
 
             throw new NotificaRejected($status, is_string($code) && preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $code) === 1 ? $code : null);
         }

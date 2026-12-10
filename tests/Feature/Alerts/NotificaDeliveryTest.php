@@ -10,6 +10,7 @@ use App\Notifications\Channels\NotificaRejected;
 use App\Notifications\Channels\NotificaThrottled;
 use App\Notifications\HouseholdInvitationSent;
 use Carbon\CarbonImmutable;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Facades\Http;
@@ -49,8 +50,30 @@ it('wraps only the notifica-api channel in the delivery middleware', function ()
         ->and((new HouseholdInvitationSent('Casa', 'Ana', HouseholdRole::Member, 'tok'))->middleware($this->user, NotificaApiChannel::class))->toEqual([new NotificaDelivery]);
 });
 
+/**
+ * An error exactly as notifica-api writes it: RFC 9457 problem+json with the stable
+ * "code" at the top level (internal/httpapi/problem.go).
+ *
+ * @param  array<string, string>  $headers
+ */
+function notificaProblem(int $status, string $code, string $detail = '', array $headers = []): PromiseInterface
+{
+    return Http::response(
+        ['type' => 'about:blank', 'title' => 'Unprocessable Entity', 'status' => $status, 'code' => $code, 'detail' => $detail],
+        $status,
+        ['Content-Type' => 'application/problem+json'] + $headers,
+    );
+}
+
+it('reads the error code where notifica-api puts it (problem+json "code")', function () {
+    Http::fake(['notifica.test/v1/messages' => notificaProblem(422, 'unknown_template', 'template budget_alert não existe')]);
+
+    expect(fn () => (new NotificaApiChannel)->send($this->user, $this->notification))
+        ->toThrow(NotificaRejected::class, 'notifica-api recusou a mensagem (422 unknown_template).');
+});
+
 it('fails a refused message at once, without retrying it', function () {
-    Http::fake(['notifica.test/v1/messages' => Http::response(['error' => ['code' => 'invalid_recipient', 'message' => 'Número +5511987654321 inválido']], 422)]);
+    Http::fake(['notifica.test/v1/messages' => notificaProblem(422, 'invalid_recipient', 'Número +5511987654321 inválido')]);
 
     $job = deliverQueued($this->user, $this->notification);
 
@@ -60,7 +83,7 @@ it('fails a refused message at once, without retrying it', function () {
 });
 
 it('keeps the recipient and the response body out of the failure', function () {
-    Http::fake(['notifica.test/v1/messages' => Http::response(['error' => ['code' => 'invalid_recipient', 'message' => 'Número +5511987654321 inválido']], 422)]);
+    Http::fake(['notifica.test/v1/messages' => notificaProblem(422, 'invalid_recipient', 'Número +5511987654321 inválido')]);
 
     try {
         (new NotificaApiChannel)->send($this->user, $this->notification);
@@ -74,14 +97,14 @@ it('keeps the recipient and the response body out of the failure', function () {
 });
 
 it('drops an error code that is not a plain identifier', function () {
-    Http::fake(['notifica.test/v1/messages' => Http::response(['error' => ['code' => 'bad <+5511987654321>']], 400)]);
+    Http::fake(['notifica.test/v1/messages' => notificaProblem(400, 'bad <+5511987654321>')]);
 
     expect(fn () => (new NotificaApiChannel)->send($this->user, $this->notification))
         ->toThrow(NotificaRejected::class, 'notifica-api recusou a mensagem (400).');
 });
 
 it('puts a throttled message back on the queue for the time Retry-After asks', function () {
-    Http::fake(['notifica.test/v1/messages' => Http::response(['error' => ['code' => 'rate_limited']], 429, ['Retry-After' => '120'])]);
+    Http::fake(['notifica.test/v1/messages' => notificaProblem(429, 'rate_limited', headers: ['Retry-After' => '120'])]);
 
     $job = deliverQueued($this->user, $this->notification);
 

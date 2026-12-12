@@ -31,25 +31,40 @@ beforeEach(function () {
     $this->reader = app(ExtratoApiStatementReader::class);
 });
 
-it('reads the OFX fixtures like the local parser does', function (string $fixture) {
-    $content = (string) file_get_contents(base_path("tests/Fixtures/statements/{$fixture}"));
-
-    $remote = $this->reader->ofx($this->account, $content);
-    $local = app(LocalStatementReader::class)->ofx($this->account, $content);
-
-    $summary = fn (array $lines) => collect($lines)
+// Same dates, cents and bank ids as the local parser; descriptions may differ (the
+// service joins NAME and MEMO), which does not change the import keys of lines with a FITID.
+function liveSummary(array $lines): array
+{
+    return collect($lines)
         ->map(fn (StatementLine $line) => [$line->date->toDateString(), $line->amount->cents, $line->externalId])
         ->sortBy(fn (array $row) => implode('|', $row))
         ->values()
         ->all();
+}
 
-    expect($summary($remote))->toBe($summary($local))
+it('reads OFX files like the local parser does', function (string $content) {
+    $remote = $this->reader->ofx($this->account, $content);
+    $local = app(LocalStatementReader::class)->ofx($this->account, $content);
+
+    expect(liveSummary($remote))->toBe(liveSummary($local))
         ->and(collect(StatementImporter::keys($remote))->sort()->values()->all())
         ->toBe(collect(StatementImporter::keys($local))->sort()->values()->all());
 
     // Preview and confirmation send the same file: same import, same lines.
-    expect($summary($this->reader->ofx($this->account, $content)))->toBe($summary($remote));
-})->with(['extrato-sgml.ofx', 'extrato-xml.ofx'])->group('extrato-live');
+    expect(liveSummary($this->reader->ofx($this->account, $content)))->toBe(liveSummary($remote));
+})->with([
+    'OFX 1.x SGML (latin-1)' => fn () => (string) file_get_contents(base_path('tests/Fixtures/statements/extrato-sgml.ofx')),
+    // Without SIGNONMSGSRSV1, as some exporters write it.
+    'OFX 2.x XML sem SIGNON' => fn () => str_replace('-45.555', '-45.55', (string) file_get_contents(base_path('tests/Fixtures/statements/extrato-xml.ofx'))),
+])->group('extrato-live');
+
+it('refuses a fraction of a cent that the local parser would round', function () {
+    $content = (string) file_get_contents(base_path('tests/Fixtures/statements/extrato-xml.ofx'));
+
+    expect(app(LocalStatementReader::class)->ofx($this->account, $content)[0]->amount->cents)->toBe(-4556)
+        ->and(fn () => $this->reader->ofx($this->account, $content))
+        ->toThrow(StatementParseError::class, 'Lançamento 1:');
+})->group('extrato-live');
 
 it('turns an unreadable file into a parse error, not an outage', function () {
     try {

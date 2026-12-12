@@ -175,10 +175,36 @@ it('follows the cursor across pages', function () {
 });
 
 it('shows why the service could not read the file', function () {
-    fakeExtrato(extratoImport('failed', ['failure_reason' => 'o arquivo tem extratos de mais de uma conta']), importStatus: 202);
+    fakeExtrato(extratoImport('failed', ['failure_reason' => 'ofx: arquivo inválido: o arquivo traz 2 contas/cartões; exporte um arquivo por conta']));
 
     expect(fn () => app(StatementReader::class)->ofx($this->account, sgmlStatement()))
-        ->toThrow(StatementParseError::class, 'O serviço de extratos não conseguiu ler o arquivo: o arquivo tem extratos de mais de uma conta.');
+        ->toThrow(StatementParseError::class, 'O serviço de extratos não conseguiu ler o arquivo: o arquivo traz 2 contas/cartões; exporte um arquivo por conta.');
+});
+
+it('sends the file again under a new key when the service failed for an internal reason', function () {
+    Http::fake([
+        'extrato.test/v1/imports' => Http::sequence()
+            ->push(extratoImport('failed', ['failure_reason' => 'erro interno ao processar; envie o arquivo de novo']))
+            ->push(extratoImport('done'), 202),
+        'extrato.test/v1/transactions*' => Http::response(['data' => [extratoTransaction('2026-11-05', 500000, 'SALARIO', '202611050001')], 'next_cursor' => null]),
+    ]);
+
+    expect(app(StatementReader::class)->ofx($this->account, sgmlStatement()))->toHaveCount(1);
+
+    $keys = collect(Http::recorded())->map(fn (array $pair) => $pair[0])
+        ->filter(fn (Request $request) => $request->method() === 'POST')
+        ->map(fn (Request $request) => $request->header('Idempotency-Key')[0])
+        ->values();
+    $base = 'mg:'.$this->account->id.':'.hash('sha256', sgmlStatement());
+
+    expect($keys->all())->toBe([$base, $base.':r'.now()->format('YmdH')]);
+});
+
+it('treats an internal failure that repeats as an outage, not as a bad file', function () {
+    config(['imports.extrato_api.fallback' => true]);
+    fakeExtrato(extratoImport('failed', ['failure_reason' => 'erro interno ao processar; envie o arquivo de novo']));
+
+    expect(app(StatementReader::class)->ofx($this->account, sgmlStatement()))->toHaveCount(3);
 });
 
 it('refuses the file when a line is invalid, like the local parser', function () {
@@ -261,6 +287,29 @@ it('imports an OFX file through the service from the import screen', function ()
         ->set('file', $upload())
         ->call('analyze')
         ->assertSee('Tudo já foi importado: nenhum lançamento novo neste arquivo.');
+});
+
+it('gives lines without a FITID the local description, so switching drivers does not duplicate them', function () {
+    $content = "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>"
+        .'<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261110<TRNAMT>-50.00<NAME>LOJA X<MEMO>COMPRA DEBITO</STMTTRN>'
+        .'<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261110<TRNAMT>-50.00<NAME>LOJA X<MEMO>COMPRA DEBITO</STMTTRN>'
+        .'<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261111<TRNAMT>-7.00<NAME>CAFE</STMTTRN>'
+        .'</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>';
+    // What the service answers for that file: NAME and MEMO joined, no FITID.
+    fakeExtrato(extratoImport('done'), pages: [[
+        'data' => [
+            extratoTransaction('2026-11-10', -5000, 'LOJA X - COMPRA DEBITO', null),
+            extratoTransaction('2026-11-10', -5000, 'LOJA X - COMPRA DEBITO', null),
+            extratoTransaction('2026-11-11', -700, 'CAFE', null),
+        ],
+        'next_cursor' => null,
+    ]]);
+
+    $remote = app(StatementReader::class)->ofx($this->account, $content);
+    $local = app(LocalStatementReader::class)->ofx($this->account, $content);
+
+    expect(array_map(fn (StatementLine $line) => $line->description, $remote))->toBe(['COMPRA DEBITO', 'COMPRA DEBITO', 'CAFE'])
+        ->and(StatementImporter::keys($remote))->toBe(StatementImporter::keys($local));
 });
 
 it('keeps the bank ids of the local parser, so switching drivers does not duplicate', function () {

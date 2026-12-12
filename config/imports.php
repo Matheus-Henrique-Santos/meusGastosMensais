@@ -13,7 +13,8 @@ return [
         'url' => rtrim((string) env('EXTRATO_API_URL', 'http://localhost:8130'), '/'),
         'key' => env('EXTRATO_API_KEY'),
         'timeout' => (int) env('EXTRATO_API_TIMEOUT', 10),
-        // The service reads the file in its queue: how long to wait for the result.
+        // Budget for the whole read (upload, waiting for the queue, listing the lines);
+        // keep it, plus the timeout, well under PHP's max_execution_time.
         'wait_seconds' => (int) env('EXTRATO_API_WAIT_SECONDS', 15),
         'poll_ms' => 250,
         // When the service is down, slow or refuses the key, read the file locally

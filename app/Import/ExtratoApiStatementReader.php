@@ -33,6 +33,9 @@ final class ExtratoApiStatementReader implements StatementReader
 
     private const PAGE_SIZE = 200;
 
+    /** hrtime (ns) after which no new request starts: one budget for the whole read. */
+    private int $deadline = 0;
+
     public function __construct(private readonly LocalStatementReader $local) {}
 
     public function ofx(Account $account, string $content): array
@@ -44,7 +47,9 @@ final class ExtratoApiStatementReader implements StatementReader
                 throw StatementParseError::serviceUnavailable();
             }
 
-            Log::warning('extrato-api indisponível; extrato lido localmente.', ['reason' => $exception->getMessage()]);
+            // A refused key or a request the service no longer accepts will not fix itself.
+            $misconfigured = preg_match('/^HTTP (401|403|422)\b/', $exception->getMessage()) === 1;
+            Log::log($misconfigured ? 'error' : 'warning', 'extrato-api indisponível; extrato lido localmente.', ['reason' => $exception->getMessage()]);
 
             return $this->local->ofx($account, $content);
         }
@@ -60,20 +65,29 @@ final class ExtratoApiStatementReader implements StatementReader
      */
     private function read(Account $account, string $content): array
     {
+        $this->deadline = hrtime(true) + max(1, (int) config('imports.extrato_api.wait_seconds', 15)) * 1_000_000_000;
         $sha256 = hash('sha256', $content);
         $accountRef = self::accountRef($account, $sha256);
+        $key = 'mg:'.$account->getKey().':'.$sha256;
 
-        $import = $this->json(fn () => $this->client()
-            ->withHeaders(['Idempotency-Key' => 'mg:'.$account->getKey().':'.$sha256])
-            ->attach('file', $content, 'extrato.ofx')
-            ->post('/v1/imports', ['account_ref' => $accountRef, 'format' => 'ofx']));
+        $import = $this->send($content, $accountRef, $key);
 
-        $import = $this->waitFor($import);
+        // Idempotency keys never expire in the service, so an import that failed for an
+        // internal reason (worker out of retries) would answer every resend of this file.
+        // Such a failure gets one fresh import per hour; the lines are listed by
+        // account_ref, so the result does not depend on which import stored them.
+        if ($import['status'] === 'failed' && ! self::isFileProblem($import)) {
+            $import = $this->send($content, $accountRef, $key.':r'.now()->format('YmdH'));
+        }
 
         if ($import['status'] === 'failed') {
-            $reason = $import['failure_reason'] ?? null;
+            if (! self::isFileProblem($import)) {
+                throw new ExtratoUnavailable('importação falhou no serviço');
+            }
 
-            throw StatementParseError::unreadable(is_string($reason) && $reason !== '' ? $reason : 'arquivo ilegível');
+            $reason = (string) preg_replace('/^ofx:\s*(arquivo inválido:\s*)?/u', '', (string) $import['failure_reason']);
+
+            throw StatementParseError::unreadable($reason !== '' ? $reason : 'arquivo ilegível');
         }
 
         $total = (int) ($import['counts']['total'] ?? 0);
@@ -94,7 +108,75 @@ final class ExtratoApiStatementReader implements StatementReader
             throw StatementParseError::empty();
         }
 
-        return $lines;
+        return $this->withLocalDescriptions($lines, $account, $content);
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function send(string $content, string $accountRef, string $idempotencyKey): array
+    {
+        return $this->waitFor($this->json(fn () => $this->client()
+            ->withHeaders(['Idempotency-Key' => $idempotencyKey])
+            ->attach('file', $content, 'extrato.ofx')
+            ->post('/v1/imports', ['account_ref' => $accountRef, 'format' => 'ofx'])));
+    }
+
+    /**
+     * The service's OFX reader reports unreadable files as "ofx: …"; anything else
+     * (internal error after its retries) says nothing about the file.
+     *
+     * @param  array<mixed>  $import
+     */
+    private static function isFileProblem(array $import): bool
+    {
+        return is_string($import['failure_reason'] ?? null) && str_starts_with($import['failure_reason'], 'ofx:');
+    }
+
+    /**
+     * Lines without a FITID are keyed by date, amount and description (StatementImporter).
+     * The service joins NAME and MEMO ("NAME - MEMO") where the local parser keeps the
+     * MEMO, so those lines take the local description back: the same file then gets the
+     * same import keys with either reader, and switching drivers (or the fallback)
+     * never duplicates them. A line is matched by date, cents and the service text
+     * ending with the local one; when the local parser cannot read the file, the
+     * service's descriptions stay.
+     *
+     * @param  list<StatementLine>  $lines
+     * @return list<StatementLine>
+     */
+    private function withLocalDescriptions(array $lines, Account $account, string $content): array
+    {
+        if (array_filter($lines, fn (StatementLine $line) => $line->externalId === null) === []) {
+            return $lines;
+        }
+
+        try {
+            $local = array_values(array_filter($this->local->ofx($account, $content), fn (StatementLine $line) => $line->externalId === null || $line->externalId === ''));
+        } catch (StatementParseError) {
+            return $lines;
+        }
+
+        return array_map(function (StatementLine $line) use (&$local): StatementLine {
+            if ($line->externalId !== null) {
+                return $line;
+            }
+
+            $remote = Text::normalize($line->description);
+
+            foreach ($local as $index => $candidate) {
+                $mine = Text::normalize($candidate->description);
+
+                if ($candidate->date->isSameDay($line->date) && $candidate->amount->cents === $line->amount->cents
+                    && $mine !== '' && str_ends_with($remote, $mine)) {
+                    unset($local[$index]);
+
+                    return new StatementLine($line->date, $line->amount, $candidate->description, null);
+                }
+            }
+
+            return $line;
+        }, $lines);
     }
 
     /**
@@ -113,7 +195,7 @@ final class ExtratoApiStatementReader implements StatementReader
         $attempts = (int) ceil(max(1, (int) config('imports.extrato_api.wait_seconds', 15)) * 1000 / $pollMs);
 
         while (in_array($import['status'] ?? null, ['queued', 'processing'], true)) {
-            if ($attempts-- <= 0) {
+            if ($attempts-- <= 0 || hrtime(true) >= $this->deadline) {
                 throw new ExtratoUnavailable('importação não terminou no prazo');
             }
 
@@ -213,9 +295,20 @@ final class ExtratoApiStatementReader implements StatementReader
             throw new ExtratoUnavailable('sem EXTRATO_API_KEY');
         }
 
+        // Every request fits in what is left of the budget, so the whole read (both on
+        // preview and on confirmation) stays well under PHP's max_execution_time.
+        $left = intdiv($this->deadline - hrtime(true), 1_000_000_000);
+
+        if ($this->deadline > 0 && $left < 1) {
+            throw new ExtratoUnavailable('prazo esgotado');
+        }
+
+        $timeout = max(1, (int) config('imports.extrato_api.timeout', 10));
+
         return Http::baseUrl((string) config('imports.extrato_api.url'))
             ->withToken($key)
             ->acceptJson()
-            ->timeout((int) config('imports.extrato_api.timeout', 10));
+            ->connectTimeout(min(3, $timeout))
+            ->timeout($this->deadline > 0 ? min($timeout, $left) : $timeout);
     }
 }

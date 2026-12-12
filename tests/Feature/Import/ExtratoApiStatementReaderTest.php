@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 
-// Bodies follow extrato-api v1 (openapi.json 0.6.x): Import, TransactionList, Problem.
+// Bodies follow extrato-api v1 (openapi.json 0.7.x): Import, TransactionList, Problem.
 
 const EXTRATO_IMPORT_ID = '6d1c2f0a-5b7e-4c3d-9a8b-1e2f3a4b5c6d';
 
@@ -39,7 +39,7 @@ function extratoImport(string $status, array $overrides = []): array
     ], $overrides);
 }
 
-function extratoTransaction(string $postedOn, int $cents, string $description, ?string $fitid): array
+function extratoTransaction(string $postedOn, int $cents, string $description, ?string $fitid, ?int $fileIndex = null): array
 {
     return [
         'id' => fake()->uuid(),
@@ -51,6 +51,7 @@ function extratoTransaction(string $postedOn, int $cents, string $description, ?
         'fitid' => $fitid,
         'dedupe_hash' => str_repeat('b', 64),
         'import_id' => EXTRATO_IMPORT_ID,
+        'file_index' => $fileIndex,
         'category' => null,
         'category_rule_id' => null,
     ];
@@ -174,6 +175,40 @@ it('follows the cursor across pages', function () {
     Http::assertSent(fn (Request $request) => str_contains($request->url(), 'cursor=abc'));
 });
 
+it('puts the lines back in the order of the file', function () {
+    // The service lists by date; file_index is the position in the file.
+    fakeExtrato(extratoImport('done'), pages: [
+        ['data' => [extratoTransaction('2026-11-01', 100, 'A', 'F1', 3), extratoTransaction('2026-11-02', 200, 'B', 'F2', 1)], 'next_cursor' => 'abc'],
+        ['data' => [extratoTransaction('2026-11-03', 300, 'C', 'F3', 2)], 'next_cursor' => null],
+    ]);
+
+    $lines = app(StatementReader::class)->ofx($this->account, sgmlStatement());
+
+    expect(array_map(fn (StatementLine $line) => $line->amount->cents, $lines))->toBe([200, 300, 100]);
+});
+
+it('keeps lines without a position, stored by an older service, after the others in date order', function () {
+    fakeExtrato(extratoImport('done'), pages: [['data' => [
+        extratoTransaction('2026-11-01', 100, 'A', 'F1'),
+        extratoTransaction('2026-11-02', 200, 'B', 'F2', 2),
+        extratoTransaction('2026-11-03', 300, 'C', 'F3'),
+        extratoTransaction('2026-11-04', 400, 'D', 'F4', 1),
+    ], 'next_cursor' => null]]);
+
+    $lines = app(StatementReader::class)->ofx($this->account, sgmlStatement());
+
+    expect(array_map(fn (StatementLine $line) => $line->amount->cents, $lines))->toBe([400, 200, 100, 300]);
+});
+
+it('treats a malformed file position as an outage', function (mixed $index) {
+    $transaction = extratoTransaction('2026-11-01', 100, 'A', 'F1');
+    $transaction['file_index'] = $index;
+    fakeExtrato(extratoImport('done'), pages: [['data' => [$transaction], 'next_cursor' => null]]);
+
+    expect(fn () => app(StatementReader::class)->ofx($this->account, sgmlStatement()))
+        ->toThrow(StatementParseError::class, 'O serviço de extratos está indisponível agora.');
+})->with([0, -1, '2', 1.5]);
+
 it('shows why the service could not read the file', function () {
     fakeExtrato(extratoImport('failed', ['failure_reason' => 'ofx: arquivo inválido: o arquivo traz 2 contas/cartões; exporte um arquivo por conta']));
 
@@ -240,7 +275,7 @@ it('gives up waiting after the configured time', function () {
     fakeExtrato(extratoImport('queued'), array_fill(0, 10, extratoImport('processing')));
 
     expect(fn () => app(StatementReader::class)->ofx($this->account, sgmlStatement()))
-        ->toThrow(StatementParseError::class, 'indisponível');
+        ->toThrow(StatementParseError::class, 'O serviço de extratos está indisponível agora.');
 
     Http::assertSentCount(5); // POST + 4 polls of 250 ms
 });

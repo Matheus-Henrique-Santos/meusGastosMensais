@@ -65,6 +65,22 @@ it('reads OFX files like the local parser does', function (string $content) {
         .'</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>',
 ])->group('extrato-live');
 
+it('gives the lines in the order of the file, like the local parser', function () {
+    // Out of date order on purpose: the service lists by date, the preview follows the file.
+    $content = "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n"
+        .'<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKACCTFROM><BANKID>1<ACCTID>9<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><DTSTART>20261101<DTEND>20261130'
+        .'<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261120<TRNAMT>-30.00<FITID>C<NAME>TERCEIRA</STMTTRN>'
+        .'<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261105<TRNAMT>100.00<FITID>A<NAME>PRIMEIRA</STMTTRN>'
+        .'<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261110<TRNAMT>-20.00<FITID>B<NAME>SEGUNDA</STMTTRN>'
+        .'</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>';
+
+    $order = fn (array $lines) => array_map(fn (StatementLine $line) => [$line->date->toDateString(), $line->amount->cents, $line->externalId], $lines);
+
+    expect($order($this->reader->ofx($this->account, $content)))
+        ->toBe($order(app(LocalStatementReader::class)->ofx($this->account, $content)))
+        ->and($order($this->reader->ofx($this->account, $content))[0][2])->toBe('C');
+})->group('extrato-live');
+
 it('refuses a fraction of a cent that the local parser would round', function () {
     $content = (string) file_get_contents(base_path('tests/Fixtures/statements/extrato-xml.ofx'));
 

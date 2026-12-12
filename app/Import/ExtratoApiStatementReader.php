@@ -19,13 +19,21 @@ use Illuminate\Support\Sleep;
  * - POST /v1/imports multipart {file, account_ref, format=ofx} with Idempotency-Key
  *   → 202 Import (200 with the same import on a replay)
  * - GET /v1/imports/{id} → Import {status queued|processing|done|failed, counts, errors[{index, message}], failure_reason}
- * - GET /v1/transactions?account_ref&limit&cursor → {data[{posted_on, amount_cents, description, fitid}], next_cursor}
+ * - GET /v1/transactions?account_ref&limit&cursor → {data[{posted_on, amount_cents, description, fitid, file_index}], next_cursor}
+ *   (listed by date; file_index, since 0.7.0, is the position in the file, null before)
  * - errors are application/problem+json.
  *
  * Every file goes to its own account_ref ("mg-<account>-<sha256 prefix>"): duplicates
  * across files are this app's call (StatementImporter), and a preview that is never
  * confirmed must not make the service treat those lines as already seen next time.
  * The Idempotency-Key ties preview and confirmation to one import in the service.
+ *
+ * Lines are listed by account_ref, not by import_id: an import only owns the lines it
+ * stored first, so the hourly re-send after an internal failure (see read()) can come
+ * back with every line counted as a duplicate of an earlier attempt and none of its own.
+ * Since the account_ref is unique to the file, it holds exactly this file's lines.
+ * They come back by date and are put back in the order of the file (file_index), the
+ * same order the local parser gives, so the preview reads like the statement.
  */
 final class ExtratoApiStatementReader implements StatementReader
 {
@@ -215,7 +223,7 @@ final class ExtratoApiStatementReader implements StatementReader
      */
     private function transactions(string $accountRef): array
     {
-        [$lines, $cursor, $pages] = [[], null, 0];
+        [$rows, $cursor, $pages] = [[], null, 0];
 
         do {
             if (++$pages > intdiv(StatementImporter::MAX_LINES, self::PAGE_SIZE) + 1) {
@@ -233,13 +241,28 @@ final class ExtratoApiStatementReader implements StatementReader
             }
 
             foreach ($page['data'] as $transaction) {
-                $lines[] = $this->line($transaction);
+                $rows[] = [self::fileIndex($transaction), count($rows), $this->line($transaction)];
             }
 
             $cursor = $page['next_cursor'] ?? null;
         } while (is_string($cursor) && $cursor !== '');
 
-        return $lines;
+        // File order; lines without a position (stored before the service had it) keep
+        // their date order after the others.
+        usort($rows, fn (array $a, array $b) => [$a[0] ?? PHP_INT_MAX, $a[1]] <=> [$b[0] ?? PHP_INT_MAX, $b[1]]);
+
+        return array_map(fn (array $row) => $row[2], $rows);
+    }
+
+    private static function fileIndex(mixed $transaction): ?int
+    {
+        $index = is_array($transaction) ? $transaction['file_index'] ?? null : null;
+
+        if ($index !== null && (! is_int($index) || $index < 1)) {
+            throw new ExtratoUnavailable('posição no arquivo inválida');
+        }
+
+        return $index;
     }
 
     private function line(mixed $transaction): StatementLine

@@ -2,7 +2,11 @@
 
 namespace App\Providers;
 
+use App\Import\ExtratoApiStatementReader;
+use App\Import\LocalStatementReader;
+use App\Import\StatementReader;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Blade;
@@ -17,7 +21,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(StatementReader::class, fn (Application $app): StatementReader => config('imports.driver') === 'extrato-api'
+            ? $app->make(ExtratoApiStatementReader::class)
+            : $app->make(LocalStatementReader::class));
     }
 
     /**

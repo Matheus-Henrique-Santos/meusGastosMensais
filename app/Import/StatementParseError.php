@@ -30,6 +30,16 @@ final class StatementParseError extends RuntimeException
         return new self("Lançamento {$line}: {$problem}.");
     }
 
+    public static function unreadable(string $reason): self
+    {
+        return new self('O serviço de extratos não conseguiu ler o arquivo: '.rtrim($reason, '.').'.');
+    }
+
+    public static function serviceUnavailable(): self
+    {
+        return new self('O serviço de extratos está indisponível agora. Tente de novo em alguns minutos.');
+    }
+
     public static function missingColumn(int $line, string $column): self
     {
         return new self("Linha {$line}: a coluna de {$column} não existe.");

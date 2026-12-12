@@ -10,6 +10,7 @@ use App\Import\PreviewRow;
 use App\Import\StatementImporter;
 use App\Import\StatementLine;
 use App\Import\StatementParseError;
+use App\Import\StatementReader;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
 use App\Models\User;
@@ -98,7 +99,7 @@ class ImportStatement extends Component
     {
         $account = $this->account();
 
-        if ($account === null || ($lines = $this->lines()) === null) {
+        if ($account === null || ($lines = $this->lines($account)) === null) {
             return;
         }
 
@@ -126,7 +127,7 @@ class ImportStatement extends Component
     {
         $account = $this->account();
 
-        if ($account === null || ($lines = $this->lines()) === null || $this->file === null) {
+        if ($account === null || ($lines = $this->lines($account)) === null || $this->file === null) {
             return;
         }
 
@@ -181,7 +182,7 @@ class ImportStatement extends Component
     /**
      * @return list<StatementLine>|null
      */
-    private function lines(): ?array
+    private function lines(Account $account): ?array
     {
         if ($this->file === null) {
             $this->addError('file', 'Escolha um arquivo de extrato.');
@@ -191,7 +192,7 @@ class ImportStatement extends Component
 
         try {
             if ($this->format === 'ofx') {
-                return app(OfxParser::class)->parse($this->content());
+                return app(StatementReader::class)->ofx($account, $this->content());
             }
 
             $this->validate(

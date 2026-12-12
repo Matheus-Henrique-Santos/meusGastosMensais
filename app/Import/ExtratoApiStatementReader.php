@@ -297,9 +297,9 @@ final class ExtratoApiStatementReader implements StatementReader
 
         // Every request fits in what is left of the budget, so the whole read (both on
         // preview and on confirmation) stays well under PHP's max_execution_time.
-        $left = intdiv($this->deadline - hrtime(true), 1_000_000_000);
+        $left = (int) ceil(($this->deadline - hrtime(true)) / 1_000_000_000);
 
-        if ($this->deadline > 0 && $left < 1) {
+        if ($this->deadline > 0 && $left <= 0) {
             throw new ExtratoUnavailable('prazo esgotado');
         }
 

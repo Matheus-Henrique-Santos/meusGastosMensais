@@ -7,17 +7,18 @@ use App\Import\StatementLine;
 use App\Import\StatementParseError;
 use App\Models\Account;
 
-// Runs against a real extrato-api (EXTRATO_API_URL, EXTRATO_API_KEY). The service's
+// Runs against a real extrato-api (EXTRATO_LIVE_URL, EXTRATO_LIVE_KEY; not the app's
+// EXTRATO_API_* from .env, so a normal test run never calls a service). The service's
 // CI starts it with ./dev.sh up and runs this group from a checkout of this repo.
 
 beforeEach(function () {
-    $url = getenv('EXTRATO_API_URL');
+    $url = getenv('EXTRATO_LIVE_URL');
 
     if (! is_string($url) || $url === '') {
-        $this->markTestSkipped('EXTRATO_API_URL não definido: teste contra o extrato-api real.');
+        $this->markTestSkipped('EXTRATO_LIVE_URL não definido: teste contra o extrato-api real.');
     }
 
-    $key = getenv('EXTRATO_API_KEY');
+    $key = getenv('EXTRATO_LIVE_KEY');
 
     config([
         'imports.extrato_api.url' => rtrim($url, '/'),

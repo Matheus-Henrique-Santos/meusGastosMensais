@@ -56,6 +56,13 @@ it('reads OFX files like the local parser does', function (string $content) {
     'OFX 1.x SGML (latin-1)' => fn () => (string) file_get_contents(base_path('tests/Fixtures/statements/extrato-sgml.ofx')),
     // Without SIGNONMSGSRSV1, as some exporters write it.
     'OFX 2.x XML sem SIGNON' => fn () => str_replace('-45.555', '-45.55', (string) file_get_contents(base_path('tests/Fixtures/statements/extrato-xml.ofx'))),
+    // No FITID and NAME different from MEMO: keys come from the local description.
+    'OFX sem FITID' => fn () => "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n"
+        .'<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKACCTFROM><BANKID>1<ACCTID>9<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><DTSTART>20261101<DTEND>20261130'
+        .'<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261110<TRNAMT>-50.00<NAME>LOJA X<MEMO>COMPRA DEBITO</STMTTRN>'
+        .'<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261110<TRNAMT>-50.00<NAME>LOJA X<MEMO>COMPRA DEBITO</STMTTRN>'
+        .'<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261111<TRNAMT>-7.00<NAME>CAFE</STMTTRN>'
+        .'</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>',
 ])->group('extrato-live');
 
 it('refuses a fraction of a cent that the local parser would round', function () {

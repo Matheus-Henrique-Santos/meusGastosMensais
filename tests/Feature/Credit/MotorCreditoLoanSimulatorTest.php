@@ -39,7 +39,7 @@ it('is the simulator when CREDIT_DRIVER=motor-credito, and local otherwise', fun
 });
 
 it('sends the loan in the service contract and reads the schedule with IOF and CET', function () {
-    Http::fake(['motor-credito.test/v1/simulations' => Http::response(motorSimulation(), 201)]);
+    Http::fake(['motor-credito.test/v1/simulations' => Http::response(motorSimulation(), 200)]);
 
     $simulation = app(MotorCreditoLoanSimulator::class)->simulate(motorLoanRequest());
 
@@ -84,6 +84,24 @@ it('puts the service refusals next to the form fields, without falling back', fu
     }
 });
 
+it('reads a yearly CET of any size', function () {
+    // 1x due in a few days: the service accepts a monthly CET up to 1000%, the yearly one has 13 digits.
+    Http::fake(['motor-credito.test/*' => Http::response(array_replace(motorSimulation(), ['cet_monthly' => '9.000000', 'cet_yearly' => '4500000000000.123456']), 200)]);
+
+    $simulation = app(MotorCreditoLoanSimulator::class)->simulate(motorLoanRequest());
+
+    expect([$simulation->fromService, $simulation->cetYearly])->toBe([true, '4500000000000.123456']);
+});
+
+it('maps an IOF that does not converge to the amount field', function () {
+    Http::fake(['motor-credito.test/*' => Http::response(motorProblem(422, 'invalid_input', [
+        ['field' => 'iof_financed', 'code' => 'iof_not_converged', 'message' => 'envie iof_financed=false para pagar o IOF à vista'],
+    ]), 422)]);
+
+    expect(fn () => app(MotorCreditoLoanSimulator::class)->simulate(motorLoanRequest()))
+        ->toThrow(fn (InvalidLoan $invalid) => expect($invalid->errors)->toBe(['principal' => 'Não foi possível calcular o IOF desse valor; tente outro valor ou prazo.']));
+});
+
 it('keeps the service message for refusals this form does not know', function () {
     Http::fake(['motor-credito.test/*' => Http::response(motorProblem(422, 'invalid_input', [
         ['field' => 'monthly_rate', 'code' => 'something_new', 'message' => 'regra nova'],
@@ -107,8 +125,10 @@ it('calculates locally, without IOF and CET, when the service does not answer', 
     'fora do ar' => fn () => fn () => Http::failedConnection(),
     '503' => fn () => fn () => Http::response(motorProblem(503, 'http_503'), 503),
     'chave recusada' => fn () => fn () => Http::response(motorProblem(401, 'unauthorized'), 401),
-    'corpo inesperado' => fn () => fn () => Http::response(['installments' => [['n' => 2]]], 201),
-    'parcela sem centavos inteiros' => fn () => fn () => Http::response(array_replace_recursive(motorSimulation(), ['installments' => [['payment_cents' => '90677']]]), 201),
+    'corpo inesperado' => fn () => fn () => Http::response(['installments' => [['n' => 2]]], 200),
+    'parcela sem centavos inteiros' => fn () => fn () => Http::response(array_replace_recursive(motorSimulation(), ['installments' => [['payment_cents' => '90677']]]), 200),
+    'parcelas a menos que o prazo' => fn () => fn () => Http::response(array_replace(motorSimulation(), ['installments' => array_slice(motorSimulation()['installments'], 0, 11)]), 200),
+    'amortizações não somam o financiado' => fn () => fn () => Http::response(array_replace(motorSimulation(), ['financed_cents' => 1_020_577]), 200),
     '422 sem erros por campo' => fn () => fn () => Http::response(motorProblem(422, 'invalid_input'), 422),
 ]);
 

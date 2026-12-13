@@ -26,7 +26,8 @@ final readonly class LoanRequest
         // motor-credito only: IOF financed in the installments (true) or paid up front.
         public bool $financeIof = true,
     ) {
-        if ($principal->cents < 1 || $termMonths < 1 || $termMonths > self::MAX_TERM_MONTHS) {
+        // At least 1 cent per installment, like motor-credito (too_small_for_term).
+        if ($termMonths < 1 || $termMonths > self::MAX_TERM_MONTHS || $principal->cents < $termMonths) {
             throw new InvalidArgumentException('Loan principal or term out of range.');
         }
 

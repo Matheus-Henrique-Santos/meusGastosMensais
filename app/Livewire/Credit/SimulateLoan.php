@@ -18,6 +18,7 @@ use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -50,6 +51,7 @@ class SimulateLoan extends Component
      *
      * @var array<string, mixed>|null
      */
+    #[Locked]
     public ?array $result = null;
 
     public function mount(): void
@@ -62,13 +64,16 @@ class SimulateLoan extends Component
     {
         $today = CarbonImmutable::today();
 
+        // Never leave an old schedule next to errors for different values.
+        [$this->result, $this->notice, $this->problem] = [null, null, null];
+
         $this->validate([
             'principal' => ['required', new ValidMoney, function (string $attribute, mixed $value, Closure $fail): void {
                 $cents = Money::tryParse((string) $value)->cents ?? 0;
 
                 if ($cents <= 0) {
                     $fail('Informe um valor maior que zero.');
-                } elseif (ctype_digit($this->term) && $cents < (int) $this->term) {
+                } elseif (($term = filter_var(trim($this->term), FILTER_VALIDATE_INT)) !== false && $cents < $term) {
                     $fail('O valor precisa dar pelo menos 1 centavo por parcela.');
                 }
             }],
@@ -79,7 +84,7 @@ class SimulateLoan extends Component
                 }
             }],
             'method' => ['required', Rule::enum(LoanMethod::class)],
-            'firstDueDate' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$today->toDateString(), 'before_or_equal:'.$today->addYear()->toDateString()],
+            'firstDueDate' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$today->toDateString(), 'before_or_equal:'.$today->addYearNoOverflow()->toDateString()],
             'income' => ['nullable', new ValidMoney],
         ], [
             'principal.required' => 'Informe o valor do empréstimo.',
@@ -95,7 +100,7 @@ class SimulateLoan extends Component
 
         $request = new LoanRequest(
             Money::parse($this->principal),
-            (int) $this->term,
+            (int) trim($this->term),
             (string) LoanRequest::rateFromPercent($this->rate),
             LoanMethod::from($this->method),
             CarbonImmutable::parse($this->firstDueDate)->startOfDay(),
@@ -104,24 +109,22 @@ class SimulateLoan extends Component
         try {
             $simulation = app(LoanSimulator::class)->simulate($request);
         } catch (InvalidLoan $invalid) {
-            $this->result = null;
-
             foreach ($invalid->errors as $field => $message) {
                 $this->addError($field, $message);
             }
 
             return;
         } catch (CreditUnavailable) {
-            $this->result = null;
             $this->complain('O serviço de crédito não respondeu. Tente de novo em instantes.');
 
             return;
         }
 
-        [$this->notice, $this->problem] = [null, null];
         $income = $this->income === '' ? null : Money::parse($this->income);
+        $commitment = $simulation->commitment($income);
 
         $this->result = [
+            'summary' => $request->principal->format().' em '.$request->termMonths.'x a '.self::percent($request->monthlyRate, 2).' a.m.',
             'method' => $request->method->label(),
             'first' => $simulation->installments[0]->payment->format(),
             'last' => $simulation->installments[count($simulation->installments) - 1]->payment->format(),
@@ -131,11 +134,12 @@ class SimulateLoan extends Component
             'financed' => $simulation->financed->format(),
             'iof' => $simulation->iof?->format(),
             'released' => $simulation->released?->format(),
-            'cetMonthly' => self::percent($simulation->cetMonthly),
-            'cetYearly' => self::percent($simulation->cetYearly),
+            'cetMonthly' => self::percent($simulation->cetMonthly, 3),
+            'cetYearly' => self::percent($simulation->cetYearly, 3),
             'fromService' => $simulation->fromService,
             'fellBack' => $simulation->fellBack,
-            'commitment' => $simulation->commitment($income),
+            // Rounded as shown, so "30,0%" never comes with "acima de 30%".
+            'commitment' => $commitment === null ? null : round($commitment * 100, 1),
             'installments' => array_map(fn (LoanInstallment $i) => [
                 $i->number,
                 $i->dueDate->format('d/m/Y'),
@@ -151,14 +155,16 @@ class SimulateLoan extends Component
     {
         return view('livewire.credit.simulate-loan', [
             'methods' => LoanMethod::cases(),
-            'limit' => self::COMMITMENT_LIMIT,
+            'limit' => self::COMMITMENT_LIMIT * 100,
+            'minDue' => CarbonImmutable::today()->toDateString(),
+            'maxDue' => CarbonImmutable::today()->addYearNoOverflow()->toDateString(),
         ]);
     }
 
-    /** "0.013180" → "1,318%". */
-    private static function percent(?string $fraction): ?string
+    /** "0.013180" → "1,318%" (3 decimals); "0.0199" → "1,99%" (2). */
+    private static function percent(?string $fraction, int $decimals): ?string
     {
-        return $fraction === null ? null : number_format((float) $fraction * 100, 3, ',', '.').'%';
+        return $fraction === null ? null : number_format((float) $fraction * 100, $decimals, ',', '.').'%';
     }
 
     private function user(): User

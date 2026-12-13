@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Log;
  *
  * Contract used (motor-credito v1, bearer API key "mc_…"):
  * - POST /v1/simulations {principal_cents, term_months, method PRICE|SAC, monthly_rate
- *   (decimal fraction as text), first_due_date, iof_financed} → 201
+ *   (decimal fraction as text), first_due_date, iof_financed} → 200
  *   {iof_cents, financed_cents, released_cents, cet_monthly, cet_yearly,
  *    installments[{n, due_date, payment_cents, interest_cents, amortization_cents, balance_cents}]}
  *   The contract date is the service's today (Brasília), like the local calculation.
@@ -34,6 +34,7 @@ final class MotorCreditoLoanSimulator implements LoanSimulator
         'method' => 'method',
         'first_due_date' => 'firstDueDate',
         'contract_date' => 'firstDueDate',
+        'iof_financed' => 'principal',
     ];
 
     /** Messages for the codes a person can cause from this form; others keep the service's. */
@@ -41,7 +42,7 @@ final class MotorCreditoLoanSimulator implements LoanSimulator
         'principal_cents.out_of_range' => 'Informe um valor entre R$ 0,01 e R$ 999.999.999,99.',
         'principal_cents.too_small_for_term' => 'O valor precisa dar pelo menos 1 centavo por parcela.',
         'principal_cents.financed_out_of_range' => 'Com o IOF, o valor financiado passa do limite do serviço de crédito.',
-        'principal_cents.iof_not_converged' => 'Não foi possível calcular o IOF desse valor; tente outro valor ou prazo.',
+        'iof_financed.iof_not_converged' => 'Não foi possível calcular o IOF desse valor; tente outro valor ou prazo.',
         'term_months.out_of_range' => 'O prazo vai de 1 a 420 meses.',
         'monthly_rate.out_of_range' => 'A taxa vai de 0% a 20% ao mês.',
         'monthly_rate.invalid_decimal' => 'A taxa vai de 0% a 20% ao mês.',
@@ -57,13 +58,15 @@ final class MotorCreditoLoanSimulator implements LoanSimulator
         try {
             return $this->remote($request);
         } catch (CreditUnavailable $exception) {
-            if (! (bool) config('credit.motor_credito.fallback', true)) {
+            $fallback = (bool) config('credit.motor_credito.fallback', true);
+
+            // A missing or refused key, or a request the service no longer accepts, will not fix itself.
+            $misconfigured = preg_match('/^(HTTP (400|401|403|404|405|415)\b|sem MOTOR_CREDITO_API_KEY)/', $exception->getMessage()) === 1;
+            Log::log($misconfigured ? 'error' : 'warning', $fallback ? 'motor-credito indisponível; simulação calculada localmente.' : 'motor-credito indisponível.', ['reason' => $exception->getMessage()]);
+
+            if (! $fallback) {
                 throw $exception;
             }
-
-            // A refused key or a request the service no longer accepts will not fix itself.
-            $misconfigured = preg_match('/^HTTP (400|401|403|415)\b/', $exception->getMessage()) === 1;
-            Log::log($misconfigured ? 'error' : 'warning', 'motor-credito indisponível; simulação calculada localmente.', ['reason' => $exception->getMessage()]);
 
             $local = $this->local->simulate($request);
 
@@ -110,7 +113,7 @@ final class MotorCreditoLoanSimulator implements LoanSimulator
             throw new CreditUnavailable('HTTP '.$response->status().(is_string($code) && preg_match('/^[a-z0-9_]{1,64}$/', $code) === 1 ? ' '.$code : ''));
         }
 
-        return $this->simulation($response->json());
+        return $this->simulation($response->json(), $request);
     }
 
     private function invalid(Response $response): InvalidLoan|CreditUnavailable
@@ -134,7 +137,7 @@ final class MotorCreditoLoanSimulator implements LoanSimulator
         return $errors === [] ? new CreditUnavailable('HTTP 422 sem erros por campo') : new InvalidLoan($errors);
     }
 
-    private function simulation(mixed $body): LoanSimulation
+    private function simulation(mixed $body, LoanRequest $request): LoanSimulation
     {
         if (! is_array($body) || ! is_array($body['installments'] ?? null) || $body['installments'] === []) {
             throw new CreditUnavailable('simulação sem parcelas');
@@ -146,9 +149,17 @@ final class MotorCreditoLoanSimulator implements LoanSimulator
             $installments[] = $this->installment($row, $index + 1);
         }
 
+        $financed = self::money($body, 'financed_cents');
+        $amortized = array_sum(array_map(fn (LoanInstallment $i) => $i->amortization->cents, $installments));
+
+        // A schedule that does not add up is not one to show.
+        if (count($installments) !== $request->termMonths || $amortized !== $financed->cents || $installments[count($installments) - 1]->balance->cents !== 0) {
+            throw new CreditUnavailable('cronograma inconsistente');
+        }
+
         return new LoanSimulation(
             $installments,
-            self::money($body, 'financed_cents'),
+            $financed,
             iof: self::money($body, 'iof_cents'),
             released: self::money($body, 'released_cents'),
             cetMonthly: self::rate($body, 'cet_monthly'),
@@ -198,7 +209,7 @@ final class MotorCreditoLoanSimulator implements LoanSimulator
     {
         $rate = $data[$key] ?? null;
 
-        if (! is_string($rate) || preg_match('/^\d{1,6}\.\d{1,10}$/', $rate) !== 1) {
+        if (! is_string($rate) || preg_match('/^\d{1,16}\.\d{1,10}$/', $rate) !== 1) {
             throw new CreditUnavailable("{$key} inesperado");
         }
 

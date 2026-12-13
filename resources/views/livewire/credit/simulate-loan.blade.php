@@ -1,9 +1,9 @@
 @php
     $fields = [
-        'principal' => ['Valor do empréstimo', 'text', 'decimal', 'Ex.: 10.000,00'],
-        'term' => ['Prazo (meses)', 'text', 'numeric', 'Ex.: 24'],
-        'rate' => ['Juros ao mês (%)', 'text', 'decimal', 'Ex.: 1,99'],
-        'firstDueDate' => ['1º vencimento', 'date', null, null],
+        'principal' => ['Valor do empréstimo', 'text', 'decimal', 'Ex.: 10.000,00', []],
+        'term' => ['Prazo (meses)', 'text', 'numeric', 'Ex.: 24', []],
+        'rate' => ['Juros ao mês (%)', 'text', 'decimal', 'Ex.: 1,99', []],
+        'firstDueDate' => ['1º vencimento', 'date', null, null, ['min' => $minDue, 'max' => $maxDue]],
     ];
 @endphp
 
@@ -12,28 +12,29 @@
 
     <x-flash :status="$notice" :error="$problem" />
 
-    <div class="grid gap-6 xl:grid-cols-[22rem_1fr]">
+    <div class="grid grid-cols-1 gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
         <section class="card p-5" aria-labelledby="loan-form-title">
             <h2 id="loan-form-title" class="font-semibold text-ink-900">Dados do empréstimo</h2>
 
             <form wire:submit="simulate" class="mt-4 space-y-4" novalidate>
-                @foreach ($fields as $name => [$label, $type, $inputmode, $placeholder])
+                @foreach ($fields as $name => [$label, $type, $inputmode, $placeholder, $extra])
                     <div>
                         <label for="loan-{{ $name }}" class="field-label">{{ $label }}</label>
                         <input id="loan-{{ $name }}" type="{{ $type }}" wire:model="{{ $name }}" class="field-input tabular-nums"
                                @if ($inputmode) inputmode="{{ $inputmode }}" @endif
                                @if ($placeholder) placeholder="{{ $placeholder }}" @endif
+                               @foreach ($extra as $attribute => $value) {{ $attribute }}="{{ $value }}" @endforeach
                                @invalid($name)>
                         @error($name) <p id="{{ \App\Support\FieldError::id($name) }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 @endforeach
 
-                <fieldset>
+                <fieldset @error('method') aria-describedby="{{ \App\Support\FieldError::id('method') }}" @enderror>
                     <legend class="field-label">Sistema de amortização</legend>
                     <div class="mt-1 space-y-2">
                         @foreach ($methods as $option)
                             <label class="flex items-center gap-2 text-sm text-ink-700">
-                                <input type="radio" name="method" value="{{ $option->value }}" wire:model="method" class="text-brand-600 focus:ring-brand-500">
+                                <input type="radio" name="method" value="{{ $option->value }}" wire:model="method" class="size-4 accent-brand-600">
                                 {{ $option->label() }}
                             </label>
                         @endforeach
@@ -45,15 +46,18 @@
                     <label for="loan-income" class="field-label">Renda mensal</label>
                     <input id="loan-income" type="text" inputmode="decimal" wire:model="income" class="field-input tabular-nums" placeholder="Opcional"
                            @invalid('income')>
-                    <p class="mt-1 text-xs text-ink-500">Começa pela média das suas receitas dos últimos 3 meses. Some a renda de quem divide as contas com você, se for o caso.</p>
+                    <p class="mt-1 text-xs text-ink-500">Para ver quanto da renda a parcela compromete. Sugerimos a média das receitas recebidas nos últimos 3 meses completos; some a renda de quem divide as contas com você, se for o caso.</p>
                     @error('income') <p id="{{ \App\Support\FieldError::id('income') }}" class="field-error">{{ $message }}</p> @enderror
                 </div>
 
-                <x-button type="submit" class="w-full" wire:loading.attr="disabled" wire:target="simulate">Simular</x-button>
+                <x-button type="submit" class="w-full" wire:loading.attr="disabled" wire:target="simulate">
+                    <span wire:loading.remove wire:target="simulate">Simular</span>
+                    <span wire:loading wire:target="simulate">Calculando…</span>
+                </x-button>
             </form>
         </section>
 
-        <section aria-live="polite" aria-labelledby="loan-result-title">
+        <section class="min-w-0 transition-opacity" aria-labelledby="loan-result-title" wire:loading.class="opacity-60" wire:loading.attr="aria-busy" wire:target="simulate">
             <h2 id="loan-result-title" class="sr-only">Resultado</h2>
 
             @if ($result === null)
@@ -61,34 +65,43 @@
                     <span class="grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-600">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-7" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h3M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1z" /></svg>
                     </span>
-                    <p class="mt-4 max-w-md text-sm text-ink-500">Preencha valor, prazo e juros para ver as parcelas. Nada é salvo: é só uma conta para decidir com calma.</p>
+                    <p class="mt-4 max-w-md text-sm text-ink-500">
+                        {{ $problem ? 'Sem resultado: veja o aviso acima e tente de novo.' : 'Preencha valor, prazo e juros para ver as parcelas. Nada é salvo: é só uma conta para decidir com calma.' }}
+                    </p>
                 </div>
             @else
                 @php($commitment = $result['commitment'])
+                @php($formatted = $commitment === null ? null : number_format($commitment, 1, ',', '.').'%')
+
+                <p role="status" class="sr-only">
+                    Simulação pronta: {{ $result['first'] === $result['last'] ? 'parcela de '.$result['first'] : '1ª parcela de '.$result['first'] }}, total de {{ $result['total'] }}{{ $formatted ? ', '.$formatted.' da renda' : '' }}.
+                </p>
+
+                <p class="mb-4 text-sm font-medium text-ink-700">{{ $result['summary'] }} · {{ $result['method'] }}</p>
 
                 @if ($commitment !== null && $commitment > $limit)
                     <div role="alert" class="mb-4 rounded-xl border border-expense-100 bg-expense-50 px-4 py-3 text-sm text-expense-700">
-                        A maior parcela ({{ $result['largest'] }}) leva <strong>{{ number_format($commitment * 100, 1, ',', '.') }}%</strong> da sua renda mensal, acima de {{ (int) ($limit * 100) }}%. Bancos costumam recusar ou pedir garantia acima disso, e sobra pouco para imprevistos.
+                        A maior parcela ({{ $result['largest'] }}) compromete <strong>{{ $formatted }}</strong> da sua renda mensal, acima dos {{ (int) $limit }}% que muitos bancos usam como limite. E isso sem contar outras dívidas que você já tenha: sobra pouco para imprevistos.
                     </div>
                 @endif
 
                 @if ($result['fellBack'])
-                    <p class="mb-4 rounded-xl border border-ink-200 bg-ink-50 px-4 py-3 text-sm text-ink-700">O serviço de crédito não respondeu: estas parcelas foram calculadas aqui, sem IOF e sem CET.</p>
+                    <p class="mb-4 rounded-xl border border-ink-200 bg-ink-50 px-4 py-3 text-sm text-ink-700">Não conseguimos calcular IOF e CET agora: mostramos a conta só com os juros.</p>
                 @elseif (! $result['fromService'])
-                    <p class="mb-4 rounded-xl border border-ink-200 bg-ink-50 px-4 py-3 text-sm text-ink-700">Cálculo sem IOF e sem CET (custo efetivo total): o valor real das parcelas no banco tende a ser um pouco maior.</p>
+                    <p class="mb-4 rounded-xl border border-ink-200 bg-ink-50 px-4 py-3 text-sm text-ink-700">Esta conta considera só os juros. IOF, tarifas e seguros ficam de fora, e no banco a parcela tende a sair maior: compare sempre o CET (Custo Efetivo Total) que o banco informar.</p>
                 @endif
 
-                <dl class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <dl @class(['grid gap-4 sm:grid-cols-2', '2xl:grid-cols-4' => $result['cetMonthly'] !== null, '2xl:grid-cols-3' => $result['cetMonthly'] === null])>
                     <div class="card p-4">
                         <dt class="text-sm text-ink-500">{{ $result['first'] === $result['last'] ? 'Parcela' : '1ª parcela' }}</dt>
-                        <dd class="mt-1 text-xl font-semibold text-ink-900 tabular-nums">{{ $result['first'] }}</dd>
+                        <dd class="mt-1 break-words text-xl font-semibold text-ink-900 tabular-nums">{{ $result['first'] }}</dd>
                         @if ($result['first'] !== $result['last'])
                             <dd class="text-xs text-ink-500 tabular-nums">última {{ $result['last'] }}</dd>
                         @endif
                     </div>
                     <div class="card p-4">
                         <dt class="text-sm text-ink-500">Total pago</dt>
-                        <dd class="mt-1 text-xl font-semibold text-ink-900 tabular-nums">{{ $result['total'] }}</dd>
+                        <dd class="mt-1 break-words text-xl font-semibold text-ink-900 tabular-nums">{{ $result['total'] }}</dd>
                         <dd class="text-xs text-ink-500 tabular-nums">juros {{ $result['interest'] }}</dd>
                     </div>
                     <div class="card p-4">
@@ -96,19 +109,17 @@
                         @if ($commitment === null)
                             <dd class="mt-1 text-sm text-ink-500">Informe a renda mensal para ver.</dd>
                         @else
-                            <dd @class(['mt-1 text-xl font-semibold tabular-nums', 'text-expense-700' => $commitment > $limit, 'text-income-700' => $commitment <= $limit])>{{ number_format($commitment * 100, 1, ',', '.') }}%</dd>
+                            <dd @class(['mt-1 text-xl font-semibold tabular-nums', 'text-expense-700' => $commitment > $limit, 'text-income-700' => $commitment <= $limit])>{{ $formatted }}</dd>
                             <dd class="text-xs text-ink-500">com a maior parcela</dd>
                         @endif
                     </div>
-                    <div class="card p-4">
-                        <dt class="text-sm text-ink-500">CET</dt>
-                        @if ($result['cetMonthly'] !== null)
+                    @if ($result['cetMonthly'] !== null)
+                        <div class="card p-4">
+                            <dt class="text-sm text-ink-500">CET (Custo Efetivo Total)</dt>
                             <dd class="mt-1 text-xl font-semibold text-ink-900 tabular-nums">{{ $result['cetMonthly'] }} a.m.</dd>
-                            <dd class="text-xs text-ink-500 tabular-nums">{{ $result['cetYearly'] }} a.a.</dd>
-                        @else
-                            <dd class="mt-1 text-sm text-ink-500">Só com o serviço de crédito.</dd>
-                        @endif
-                    </div>
+                            <dd class="break-words text-xs text-ink-500 tabular-nums">{{ $result['cetYearly'] }} a.a.</dd>
+                        </div>
+                    @endif
                 </dl>
 
                 @if ($result['iof'] !== null)
@@ -117,10 +128,10 @@
                     </p>
                 @endif
 
-                <div class="card mt-4 overflow-x-auto">
+                <div class="card mt-4 max-h-[32rem] overflow-auto" tabindex="0" role="region" aria-labelledby="loan-installments-caption">
                     <table class="w-full min-w-[36rem] text-sm">
-                        <caption class="px-4 pt-4 text-left font-semibold text-ink-900">Parcelas · {{ $result['method'] }}</caption>
-                        <thead>
+                        <caption id="loan-installments-caption" class="px-4 pt-4 text-left font-semibold text-ink-900">Parcelas · {{ $result['method'] }}</caption>
+                        <thead class="sticky top-0 bg-white">
                             <tr class="border-b border-ink-100 text-left text-xs uppercase tracking-wide text-ink-500">
                                 <th scope="col" class="px-4 py-2">Nº</th>
                                 <th scope="col" class="px-4 py-2">Vencimento</th>
@@ -133,7 +144,7 @@
                         <tbody class="tabular-nums">
                             @foreach ($result['installments'] as [$number, $due, $payment, $interest, $amortization, $balance])
                                 <tr wire:key="installment-{{ $number }}" class="border-b border-ink-50 last:border-0">
-                                    <td class="px-4 py-2 text-ink-500">{{ $number }}</td>
+                                    <th scope="row" class="px-4 py-2 text-left font-normal text-ink-500">{{ $number }}</th>
                                     <td class="px-4 py-2">{{ $due }}</td>
                                     <td class="px-4 py-2 text-right font-medium text-ink-900">{{ $payment }}</td>
                                     <td class="px-4 py-2 text-right">{{ $interest }}</td>

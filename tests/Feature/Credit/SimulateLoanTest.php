@@ -50,6 +50,28 @@ it('leaves the income empty without paid income', function () {
     Livewire::actingAs($this->user)->test(SimulateLoan::class)->assertSet('income', '');
 });
 
+it('averages over the months that had income and ignores credits on cards', function () {
+    income($this->user, '2026-12-05', 450_000);
+    $card = Account::factory()->for($this->user)->creditCard()->create();
+    Transaction::factory()->for($card)->create([
+        'user_id' => $this->user->id, 'type' => TransactionType::Income, 'amount' => Money::fromCents(999_999), 'occurred_on' => '2026-11-10',
+    ]);
+
+    Livewire::actingAs($this->user)->test(SimulateLoan::class)->assertSet('income', '4.500,00');
+});
+
+it('clears the previous result when the new values are invalid', function () {
+    Livewire::actingAs($this->user)->test(SimulateLoan::class)
+        ->set('principal', '10.000,00')
+        ->set('rate', '1')
+        ->call('simulate')
+        ->assertSet('result.first', fn ($value) => is_string($value))
+        ->set('term', '0')
+        ->call('simulate')
+        ->assertHasErrors('term')
+        ->assertSet('result', null);
+});
+
 it('simulates locally and shows how much of the income the installment takes', function () {
     Livewire::actingAs($this->user)->test(SimulateLoan::class)
         ->set('principal', '10.000,00')
@@ -61,10 +83,11 @@ it('simulates locally and shows how much of the income the installment takes', f
         ->assertHasNoErrors()
         ->assertSet('result.first', 'R$ 888,49')
         ->assertSet('result.fromService', false)
-        ->assertSee('Cálculo sem IOF e sem CET')
+        ->assertSee('Esta conta considera só os juros')
         ->assertSee('17,8%')
-        ->assertDontSee('acima de 30%')
-        ->assertSee('Só com o serviço de crédito.')
+        ->assertDontSee('acima dos 30%')
+        ->assertSet('result.cetMonthly', null)
+        ->assertSee('R$ 10.000,00 em 12x a 1,00% a.m.')
         ->assertSee('31/12/2027')
         ->assertSee('R$ 10.661,86');
 });
@@ -80,7 +103,7 @@ it('warns when the heaviest installment takes more than 30% of the income', func
         ->call('simulate')
         ->assertSet('result.largest', 'R$ 933,33')
         ->assertSee('<strong>31,1%</strong>', false)
-        ->assertSee('acima de 30%');
+        ->assertSee('acima dos 30%');
 });
 
 it('explains what is wrong in each field', function () {
@@ -106,7 +129,7 @@ it('explains what is wrong in each field', function () {
 
 it('shows IOF and CET from motor-credito', function () {
     config(['credit.driver' => 'motor-credito', 'credit.motor_credito.url' => 'http://motor-credito.test', 'credit.motor_credito.key' => 'mc_dev_matheus_123']);
-    Http::fake(['motor-credito.test/v1/simulations' => Http::response(motorSimulation(), 201)]);
+    Http::fake(['motor-credito.test/v1/simulations' => Http::response(motorSimulation(), 200)]);
 
     Livewire::actingAs($this->user)->test(SimulateLoan::class)
         ->set('principal', '10.000,00')
@@ -120,7 +143,7 @@ it('shows IOF and CET from motor-credito', function () {
         ->assertSee('17,270% a.a.')
         ->assertSee('IOF de')
         ->assertSee('R$ 205,76')
-        ->assertDontSee('Cálculo sem IOF')
+        ->assertDontSee('Esta conta considera só os juros')
         ->assertSee('Informe a renda mensal para ver.');
 });
 
@@ -152,7 +175,7 @@ it('tells when the service did not answer and the schedule was calculated here',
         ->set('firstDueDate', '2027-01-31')
         ->call('simulate')
         ->assertSet('result.fellBack', true)
-        ->assertSee('O serviço de crédito não respondeu: estas parcelas foram calculadas aqui');
+        ->assertSee('Não conseguimos calcular IOF e CET agora');
 });
 
 it('links the simulator in the navigation', function () {

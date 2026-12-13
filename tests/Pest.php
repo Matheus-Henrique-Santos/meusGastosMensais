@@ -16,7 +16,7 @@ pest()->extend(TestCase::class)
 | the adapter and screen tests.
 */
 
-/** The README example: R$ 10.000,00 in 12x at 1%, IOF financed. */
+/** Shaped like the README example (R$ 10.000,00 in 12x at 1%, IOF financed); interest floored, not the service's exact cents. */
 function motorSimulation(): array
 {
     $installments = [];

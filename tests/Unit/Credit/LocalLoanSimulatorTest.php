@@ -34,7 +34,7 @@ it('builds Price re-amortized every month, without a balloon in the last install
     $long = localLoan(10_000_000, 360, '0.01');
 
     expect($long[0]->payment->cents)->toBe(102861)
-        ->and(abs($long[359]->payment->cents - 102861))->toBeLessThanOrEqual(3);
+        ->and($long[359]->payment->cents)->toBe(102861);
 });
 
 it('builds SAC with a fixed amortization and the rounding residue in the last installment', function () {
@@ -46,6 +46,17 @@ it('builds SAC with a fixed amortization and the rounding residue in the last in
         ->and($installments[11]->payment->cents)->toBe(84170)
         ->and($installments[11]->balance->cents)->toBe(0);
 });
+
+it('rounds half to even, like the service', function () {
+    // 250 × 1% = 2,5 cents → 2 (half up would give 3).
+    expect(localLoan(250, 1, '0.01')[0]->payment->cents)->toBe(252)
+        // 10 × 5% = 0,5 → 0 in the 4th month of SAC 13 cents / 12x.
+        ->and(loanCents(localLoan(13, 12, '0.05', LoanMethod::Sac), 'interest'))->toBe([1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+});
+
+it('refuses less than one cent per installment', function () {
+    new LoanRequest(Money::fromCents(11), 12, '0.01', LoanMethod::Price, CarbonImmutable::parse('2027-01-31'));
+})->throws(InvalidArgumentException::class);
 
 it('splits the principal evenly without interest', function (LoanMethod $method) {
     $installments = localLoan(1000, 12, '0', $method);

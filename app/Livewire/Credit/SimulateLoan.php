@@ -64,7 +64,7 @@ class SimulateLoan extends Component
 
         $this->validate([
             'principal' => ['required', new ValidMoney, function (string $attribute, mixed $value, Closure $fail): void {
-                $cents = Money::tryParse((string) $value)?->cents ?? 0;
+                $cents = Money::tryParse((string) $value)->cents ?? 0;
 
                 if ($cents <= 0) {
                     $fail('Informe um valor maior que zero.');

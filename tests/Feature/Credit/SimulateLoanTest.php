@@ -87,7 +87,7 @@ it('simulates locally and shows how much of the income the installment takes', f
         ->assertSee('17,8%')
         ->assertDontSee('acima dos 30%')
         ->assertSet('result.cetMonthly', null)
-        ->assertSee('R$ 10.000,00 em 12x a 1,00% a.m.')
+        ->assertSee('R$ 10.000,00 em 12x a 1% a.m.')
         ->assertSee('31/12/2027')
         ->assertSee('R$ 10.661,86');
 });

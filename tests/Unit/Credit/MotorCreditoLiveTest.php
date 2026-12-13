@@ -70,8 +70,9 @@ it('adds IOF and CET when the IOF is financed', function () {
 })->group('credito-live');
 
 it('turns the service refusals into form errors', function () {
-    $request = new LoanRequest(Money::fromCents(10), 12, '0.01', LoanMethod::Price, CarbonImmutable::today()->addDays(30));
+    // A date the form would stop, sent straight to the service: it answers in_the_past.
+    $request = new LoanRequest(Money::fromCents(1_000_000), 12, '0.01', LoanMethod::Price, CarbonImmutable::today()->subDay());
 
     expect(fn () => app(MotorCreditoLoanSimulator::class)->simulate($request))
-        ->toThrow(fn (InvalidLoan $invalid) => expect($invalid->errors)->toBe(['principal' => 'O valor precisa dar pelo menos 1 centavo por parcela.']));
+        ->toThrow(fn (InvalidLoan $invalid) => expect($invalid->errors)->toBe(['firstDueDate' => 'O 1º vencimento não pode ser antes de hoje.']));
 })->group('credito-live');

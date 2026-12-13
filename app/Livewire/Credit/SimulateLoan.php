@@ -124,7 +124,7 @@ class SimulateLoan extends Component
         $commitment = $simulation->commitment($income);
 
         $this->result = [
-            'summary' => $request->principal->format().' em '.$request->termMonths.'x a '.self::percent($request->monthlyRate, 2).' a.m.',
+            'summary' => $request->principal->format().' em '.$request->termMonths.'x a '.self::ratePercent($request->monthlyRate).' a.m.',
             'method' => $request->method->label(),
             'first' => $simulation->installments[0]->payment->format(),
             'last' => $simulation->installments[count($simulation->installments) - 1]->payment->format(),
@@ -165,6 +165,14 @@ class SimulateLoan extends Component
     private static function percent(?string $fraction, int $decimals): ?string
     {
         return $fraction === null ? null : number_format((float) $fraction * 100, $decimals, ',', '.').'%';
+    }
+
+    /** "0.019875" → "1,9875%", "0.01" → "1%": the rate as typed, without rounding. */
+    private static function ratePercent(string $fraction): string
+    {
+        $percent = rtrim(rtrim(bcmul($fraction, '100', 4), '0'), '.');
+
+        return str_replace('.', ',', $percent === '' ? '0' : $percent).'%';
     }
 
     private function user(): User

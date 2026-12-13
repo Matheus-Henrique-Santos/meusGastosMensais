@@ -60,6 +60,13 @@
         <section class="min-w-0 transition-opacity" aria-labelledby="loan-result-title" wire:loading.class="opacity-60" wire:loading.attr="aria-busy" wire:target="simulate">
             <h2 id="loan-result-title" class="sr-only">Resultado</h2>
 
+            {{-- Always in the page, so screen readers announce the text when it changes. --}}
+            <p role="status" class="sr-only">
+                @if ($result !== null)
+                    Simulação pronta: {{ $result['first'] === $result['last'] ? 'parcela de '.$result['first'] : '1ª parcela de '.$result['first'] }}, total de {{ $result['total'] }}{{ $result['commitment'] !== null ? ', '.number_format($result['commitment'], 1, ',', '.').'% da renda' : '' }}.
+                @endif
+            </p>
+
             @if ($result === null)
                 <div class="card flex flex-col items-center px-6 py-14 text-center">
                     <span class="grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-600">
@@ -72,10 +79,6 @@
             @else
                 @php($commitment = $result['commitment'])
                 @php($formatted = $commitment === null ? null : number_format($commitment, 1, ',', '.').'%')
-
-                <p role="status" class="sr-only">
-                    Simulação pronta: {{ $result['first'] === $result['last'] ? 'parcela de '.$result['first'] : '1ª parcela de '.$result['first'] }}, total de {{ $result['total'] }}{{ $formatted ? ', '.$formatted.' da renda' : '' }}.
-                </p>
 
                 <p class="mb-4 text-sm font-medium text-ink-700">{{ $result['summary'] }} · {{ $result['method'] }}</p>
 

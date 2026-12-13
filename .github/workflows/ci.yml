@@ -19,6 +19,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: bcmath
           coverage: none
 
       - name: Install dependencies
@@ -36,6 +37,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: bcmath
           coverage: none
 
       - name: Install dependencies
@@ -81,7 +83,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_pgsql
+          extensions: pdo_pgsql, bcmath
           coverage: none
 
       - name: Install dependencies
@@ -366,6 +368,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: bcmath
           coverage: none
 
       - name: Install PHP dependencies

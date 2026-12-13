@@ -8,7 +8,7 @@ WORKDIR /app
 COPY composer.json ./
 # Resolve for the runtime PHP, not the one bundled with the composer image.
 RUN composer config platform.php 8.4.0 \
-    && composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress
+    && composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress --ignore-platform-req=ext-bcmath
 
 COPY . .
 RUN composer dump-autoload --no-dev --no-scripts --optimize --classmap-authoritative
@@ -33,7 +33,7 @@ ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq-dev \
-    && docker-php-ext-install -j"$(nproc)" pdo_pgsql pcntl opcache \
+    && docker-php-ext-install -j"$(nproc)" pdo_pgsql pcntl opcache bcmath \
     && apt-get purge -y --auto-remove \
     && rm -rf /var/lib/apt/lists/* \
     && a2enmod rewrite headers \

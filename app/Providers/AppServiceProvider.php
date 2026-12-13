@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Credit\LoanSimulator;
+use App\Credit\LocalLoanSimulator;
+use App\Credit\MotorCreditoLoanSimulator;
 use App\Import\ExtratoApiStatementReader;
 use App\Import\LocalStatementReader;
 use App\Import\StatementReader;
@@ -24,6 +27,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(StatementReader::class, fn (Application $app): StatementReader => config('imports.driver') === 'extrato-api'
             ? $app->make(ExtratoApiStatementReader::class)
             : $app->make(LocalStatementReader::class));
+
+        $this->app->bind(LoanSimulator::class, fn (Application $app): LoanSimulator => config('credit.driver') === 'motor-credito'
+            ? $app->make(MotorCreditoLoanSimulator::class)
+            : $app->make(LocalLoanSimulator::class));
     }
 
     /**

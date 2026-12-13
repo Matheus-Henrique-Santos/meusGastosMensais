@@ -34,6 +34,7 @@ Route::middleware('auth')->group(function () {
     Route::view('/orcamentos', 'budgets.index')->name('budgets.index');
     Route::view('/recorrencias', 'recurring.index')->name('recurring.index');
     Route::view('/metas', 'goals.index')->name('goals.index');
+    Route::view('/simulador', 'credit.simulator')->name('credit.simulator');
     Route::view('/cartoes/{account}', 'cards.show')->whereNumber('account')->name('cards.show');
     Route::view('/familia', 'households.index')->name('households.index');
     Route::view('/familia/contas/{account}', 'households.account')->whereNumber('account')->name('households.account');

@@ -23,3 +23,8 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Configuração local de ferramentas e notas de trabalho: fora do repositório público
+.claude/
+CLAUDE*.md
+AGENTS.md

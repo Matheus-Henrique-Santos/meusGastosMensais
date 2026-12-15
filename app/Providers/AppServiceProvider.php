@@ -42,7 +42,8 @@ class AppServiceProvider extends ServiceProvider
         Model::shouldBeStrict(! $this->app->isProduction());
 
         // @invalid('form.name') on a field: aria-invalid + aria-describedby pointing to its error message.
-        Blade::directive('invalid', fn (string $key): string => "<?php echo \\App\\Support\\FieldError::attributes({$key}, \$errors ?? null); ?>");
+        // @invalid('form.name', 'hint-id'): the field's hint is always described too, before the error.
+        Blade::directive('invalid', fn (string $arguments): string => "<?php echo \\App\\Support\\FieldError::attributes(\$errors ?? null, {$arguments}); ?>");
 
         // Creating accounts is cheap for bots: a few sign ups per visitor and minute is plenty.
         // API: per token, so one noisy script cannot starve the person's other integrations.

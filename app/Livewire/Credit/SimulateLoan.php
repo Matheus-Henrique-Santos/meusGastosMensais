@@ -17,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -33,6 +34,12 @@ class SimulateLoan extends Component
 
     /** Above this share of the income an installment is a warning sign (a common bank limit). */
     public const COMMITMENT_LIMIT = 0.30;
+
+    /**
+     * Simulations per person and minute: far more than anyone comparing offers by hand, and
+     * a cap on how hard one open tab can hit motor-credito (or the CPU, with 420 months).
+     */
+    public const SIMULATIONS_PER_MINUTE = 30;
 
     public string $principal = '';
 
@@ -54,6 +61,10 @@ class SimulateLoan extends Component
     #[Locked]
     public ?array $result = null;
 
+    /** Successful simulations on this page: a new number re-renders the result, which moves focus to it. */
+    #[Locked]
+    public int $runs = 0;
+
     public function mount(): void
     {
         $this->firstDueDate = CarbonImmutable::today()->addMonthNoOverflow()->toDateString();
@@ -66,6 +77,15 @@ class SimulateLoan extends Component
 
         // Never leave an old schedule next to errors for different values.
         [$this->result, $this->notice, $this->problem] = [null, null, null];
+
+        $key = 'loan-simulations:'.$this->user()->id;
+
+        if (RateLimiter::tooManyAttempts($key, self::SIMULATIONS_PER_MINUTE)) {
+            $seconds = max(1, RateLimiter::availableIn($key));
+            $this->complain('Muitas simulações seguidas. Espere '.$seconds.($seconds === 1 ? ' segundo' : ' segundos').' e tente de novo.');
+
+            return;
+        }
 
         $this->validate([
             'principal' => ['required', new ValidMoney, function (string $attribute, mixed $value, Closure $fail): void {
@@ -98,6 +118,9 @@ class SimulateLoan extends Component
             'firstDueDate.before_or_equal' => 'O 1º vencimento pode ser no máximo daqui a um ano.',
         ]);
 
+        // Only valid requests count: a typo should not cost a simulation.
+        RateLimiter::hit($key);
+
         $request = new LoanRequest(
             Money::parse($this->principal),
             (int) trim($this->term),
@@ -120,6 +143,7 @@ class SimulateLoan extends Component
             return;
         }
 
+        $this->runs++;
         $income = $this->income === '' ? null : Money::parse($this->income);
         $commitment = $simulation->commitment($income);
 

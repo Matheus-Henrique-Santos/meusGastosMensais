@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { DEV_LOGIN, selectByText, shot, signIn } from './helpers';
 
 /**
@@ -201,5 +201,57 @@ test('works on a phone screen and signs out', async ({ browser }) => {
 
     await page.getByRole('button', { name: 'Sair' }).first().click();
     await expect(page).toHaveURL(/\/entrar$/);
+    await context.close();
+});
+
+async function fillLoan(page: Page, term: string): Promise<void> {
+    await page.goto('/simulador');
+    await page.getByLabel('Valor do empréstimo').fill('10.000,00');
+    await page.getByLabel('Prazo (meses)').fill(term);
+    await page.getByLabel('Juros ao mês (%)').fill('1,99');
+    await page.getByLabel('Renda mensal').fill('5.000,00');
+    await page.getByRole('button', { name: 'Simular' }).click();
+}
+
+test('simulates a 420-month loan and keeps the table header over the rows', async ({ page }) => {
+    await signIn(page);
+    await fillLoan(page, '420');
+
+    await expect(page.getByText('R$ 10.000,00 em 420x a 1,99% a.m.')).toBeVisible();
+    await expect(page.getByRole('region', { name: /Parcelas/ }).locator('tbody tr')).toHaveCount(420);
+    await expect(page.getByLabel('Renda mensal')).toHaveAttribute('aria-describedby', 'loan-income-hint');
+    await shot(page, '20-loan-simulator');
+
+    // Scrolled to the end, the sticky header still sits on top of the rows.
+    const table = page.getByRole('region', { name: /Parcelas/ });
+    await table.scrollIntoViewIfNeeded();
+    await table.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    const header = await table.locator('thead').boundingBox();
+    const box = await table.boundingBox();
+    expect(Math.abs((header?.y ?? 0) - (box?.y ?? 100)), 'header stuck to the top of the table').toBeLessThan(2);
+    await expect(table.locator('tbody tr').last()).toBeInViewport();
+    await table.screenshot({ path: 'screenshots/21-loan-table-scrolled.png' });
+});
+
+test('brings the loan result into view and focus on a phone', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+
+    await signIn(page);
+    await fillLoan(page, '24');
+
+    const summary = page.getByText('R$ 10.000,00 em 24x a 1,99% a.m.');
+    await expect(summary).toBeFocused();
+    await expect(summary).toBeInViewport();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
+    await shot(page, '22-mobile-loan-simulator');
+
+    // A second simulation moves to the new result again.
+    await page.getByLabel('Prazo (meses)').fill('36');
+    await page.getByRole('button', { name: 'Simular' }).click();
+    const second = page.getByText('R$ 10.000,00 em 36x a 1,99% a.m.');
+    await expect(second).toBeFocused();
+    await expect(second).toBeInViewport();
     await context.close();
 });

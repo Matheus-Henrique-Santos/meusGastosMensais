@@ -4,7 +4,7 @@
 
 Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, importação de extratos e conexão com bancos, orçamento por categoria, metas, compartilhamento em família e API — para saber para onde vai cada real sem manter planilha.
 
-Os 14 itens do [ROADMAP](ROADMAP.md) foram entregues, cada um com critérios de aceite definidos antes do código, testes e CI verde.
+As 14 entregas planejadas foram concluídas, cada um com critérios de aceite definidos antes do código, testes e CI verde.
 
 ## Funcionalidades
 

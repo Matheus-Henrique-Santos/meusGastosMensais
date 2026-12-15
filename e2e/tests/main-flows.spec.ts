@@ -240,9 +240,17 @@ test('brings the loan result into view and focus on a phone', async ({ browser }
     await signIn(page);
     await fillLoan(page, '24');
 
-    const summary = page.getByText('R$ 10.000,00 em 24x a 1,99% a.m.');
+    const summary = page.getByRole('heading', { name: /R\$ 10\.000,00 em 24x a 1,99% a\.m\..*total de R\$/ });
     await expect(summary).toBeFocused();
     await expect(summary).toBeInViewport();
+
+    // Money never breaks over two lines, and a fade says the table goes on to the right.
+    const table = page.getByRole('region', { name: /Parcelas/ });
+    const cell = table.locator('tbody tr').first().locator('td').nth(1);
+    expect(await cell.evaluate((el) => el.getBoundingClientRect().height), 'installment on one line').toBeLessThan(45);
+    await expect(page.locator('[data-scroll-hint]').last()).toBeVisible();
+    await table.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+    await expect(page.locator('[data-scroll-hint]').last()).toBeHidden();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
     await shot(page, '22-mobile-loan-simulator');
@@ -250,7 +258,7 @@ test('brings the loan result into view and focus on a phone', async ({ browser }
     // A second simulation moves to the new result again.
     await page.getByLabel('Prazo (meses)').fill('36');
     await page.getByRole('button', { name: 'Simular' }).click();
-    const second = page.getByText('R$ 10.000,00 em 36x a 1,99% a.m.');
+    const second = page.getByRole('heading', { name: /em 36x a 1,99% a\.m\./ });
     await expect(second).toBeFocused();
     await expect(second).toBeInViewport();
     await context.close();

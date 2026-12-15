@@ -73,7 +73,8 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-7" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h3M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1z" /></svg>
                     </span>
                     <p class="mt-4 max-w-md text-sm text-ink-500">
-                        {{ $problem ? 'Sem resultado: veja o aviso acima e tente de novo.' : 'Preencha valor, prazo e juros para ver as parcelas. Nada é salvo: é só uma conta para decidir com calma.' }}
+                        {{-- The notice repeated here: on a phone the one at the top is far from the button. --}}
+                        {{ $problem ? 'Sem resultado. '.$problem : 'Preencha valor, prazo e juros para ver as parcelas. Nada é salvo: é só uma conta para decidir com calma.' }}
                     </p>
                 </div>
             @else
@@ -90,7 +91,11 @@
                          $el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
                          $refs.summary.focus({ preventScroll: true });
                      })">
-                    <p x-ref="summary" tabindex="-1" class="mb-4 rounded-md text-sm font-medium text-ink-700 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-500">{{ $result['summary'] }} · {{ $result['method'] }}</p>
+                    {{-- The focus target on phones: a heading (reachable by heading navigation) that
+                         already reads the numbers, since moving focus can cut the polite status short. --}}
+                    <h3 x-ref="summary" tabindex="-1" class="mb-4 rounded-md text-sm font-medium text-ink-700 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-500">
+                        {{ $result['summary'] }} · {{ $result['method'] }}<span class="sr-only">: {{ $result['first'] === $result['last'] ? 'parcela de '.$result['first'] : '1ª parcela de '.$result['first'] }}, total de {{ $result['total'] }}{{ $commitment !== null ? ', '.$formatted.' da renda' : '' }}.</span>
+                    </h3>
 
                     @if ($commitment !== null && $commitment > $limit)
                         <div role="alert" class="mb-4 rounded-xl border border-expense-100 bg-expense-50 px-4 py-3 text-sm text-expense-700">
@@ -104,7 +109,7 @@
                         <p class="mb-4 rounded-xl border border-ink-200 bg-ink-50 px-4 py-3 text-sm text-ink-700">Esta conta considera só os juros. IOF, tarifas e seguros ficam de fora, e no banco a parcela tende a sair maior: compare sempre o CET (Custo Efetivo Total) que o banco informar.</p>
                     @endif
 
-                    <dl @class(['grid gap-4 sm:grid-cols-2', '2xl:grid-cols-4' => $result['cetMonthly'] !== null, '2xl:grid-cols-3' => $result['cetMonthly'] === null])>
+                    <dl @class(['grid gap-4 sm:grid-cols-2', '2xl:grid-cols-4' => $result['cetMonthly'] !== null, 'xl:grid-cols-3' => $result['cetMonthly'] === null])>
                         <div class="card p-4">
                             <dt class="text-sm text-ink-500">{{ $result['first'] === $result['last'] ? 'Parcela' : '1ª parcela' }}</dt>
                             <dd class="mt-1 break-words text-xl font-semibold text-ink-900 tabular-nums">{{ $result['first'] }}</dd>
@@ -141,8 +146,12 @@
                         </p>
                     @endif
 
-                    <div class="card mt-4 max-h-[32rem] overflow-auto" tabindex="0" role="region" aria-labelledby="loan-installments-caption">
-                        <table class="w-full min-w-[36rem] text-sm">
+                    {{-- On a phone the last columns are off to the right: a fade on that edge says
+                         there is more, and goes away once the table is scrolled to the end. --}}
+                    <div class="relative mt-4" x-data="{ more: false, check(el) { this.more = el.scrollLeft + el.clientWidth < el.scrollWidth - 4 } }">
+                    <div x-ref="scroller" class="card max-h-[32rem] overflow-auto" tabindex="0" role="region" aria-labelledby="loan-installments-caption"
+                         x-init="check($el)" x-on:scroll.passive="check($el)" x-on:resize.window.debounce.150ms="check($el)">
+                        <table class="w-full min-w-[36rem] whitespace-nowrap text-sm">
                             <caption id="loan-installments-caption" class="px-4 pt-4 text-left font-semibold text-ink-900">Parcelas · {{ $result['method'] }}</caption>
                             {{-- The line under the header is an inset shadow on the cells: a row border stays
                                  behind when the header sticks and the rows scroll under it. --}}
@@ -169,6 +178,8 @@
                                 @endforeach
                             </tbody>
                         </table>
+                    </div>
+                    <div x-show="more" x-transition.opacity class="pointer-events-none absolute inset-y-px right-px w-10 rounded-r-(--radius-card) bg-linear-to-l from-white" aria-hidden="true" data-scroll-hint></div>
                     </div>
                 </div>
             @endif

@@ -11,6 +11,8 @@ use App\Support\FieldError;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -22,6 +24,15 @@ beforeEach(function () {
 it('builds stable error ids from validation keys', function () {
     expect(FieldError::id('form.amount'))->toBe('erro-form-amount')
         ->and(FieldError::id('form.items.0.value'))->toBe('erro-form-items-0-value');
+});
+
+it('describes a field by its hint always and by its error only while invalid', function () {
+    $errors = (new ViewErrorBag)->put('default', new MessageBag(['income' => 'Valor inválido.']));
+
+    expect(FieldError::attributes(null, 'income'))->toBe('')
+        ->and(FieldError::attributes(new ViewErrorBag, 'income', 'loan-income-hint'))->toBe('aria-describedby="loan-income-hint"')
+        ->and(FieldError::attributes($errors, 'income'))->toBe('aria-invalid="true" aria-describedby="erro-income"')
+        ->and(FieldError::attributes($errors, 'income', 'loan-income-hint'))->toBe('aria-invalid="true" aria-describedby="loan-income-hint erro-income"');
 });
 
 it('ties every field error in the views to an id the field points to', function () {
@@ -46,7 +57,9 @@ it('ties every field error in the views to an id the field points to', function 
 
         preg_match_all('/@invalid\((.+?)\)(?=[\s>])/', $view, $fields);
 
-        foreach ($fields[1] as $key) {
+        foreach ($fields[1] as $arguments) {
+            $key = trim(explode(',', $arguments)[0]);
+
             if (! str_contains($view, "FieldError::id({$key})")) {
                 $problems[] = $file->getRelativePathname()." field {$key} points to a missing error";
             }

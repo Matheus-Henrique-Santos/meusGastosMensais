@@ -17,13 +17,15 @@ final class FieldError
         return 'erro-'.trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($key)), '-');
     }
 
-    /** Attributes for the field: empty when valid. */
-    public static function attributes(string $key, ?ViewErrorBag $errors): string
+    /**
+     * Attributes for the field: empty when valid, unless it has a hint (the id of the help
+     * text under it), which is described always and read before the error.
+     */
+    public static function attributes(?ViewErrorBag $errors, string $key, ?string $hint = null): string
     {
-        if ($errors === null || ! $errors->has($key)) {
-            return '';
-        }
+        $invalid = $errors !== null && $errors->has($key);
+        $described = array_filter([$hint, $invalid ? self::id($key) : null]);
 
-        return 'aria-invalid="true" aria-describedby="'.e(self::id($key)).'"';
+        return trim(($invalid ? 'aria-invalid="true" ' : '').($described === [] ? '' : 'aria-describedby="'.e(implode(' ', $described)).'"'));
     }
 }

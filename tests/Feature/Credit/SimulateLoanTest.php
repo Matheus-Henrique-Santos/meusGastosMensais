@@ -181,3 +181,44 @@ it('tells when the service did not answer and the schedule was calculated here',
 it('links the simulator in the navigation', function () {
     $this->actingAs($this->user)->get(route('dashboard'))->assertSee(route('credit.simulator'));
 });
+
+it('describes the income field by its hint and re-renders the result on each simulation', function () {
+    Livewire::actingAs($this->user)->test(SimulateLoan::class)
+        ->assertSeeHtml('aria-describedby="loan-income-hint"')
+        ->set('principal', '10.000,00')
+        ->set('rate', '1')
+        ->call('simulate')
+        ->assertSet('runs', 1)
+        ->assertSeeHtml('wire:key="loan-result-1"')
+        ->call('simulate')
+        ->assertSet('runs', 2)
+        ->set('income', 'muito')
+        ->call('simulate')
+        ->assertSet('runs', 2)
+        ->assertSeeHtml('aria-invalid="true" aria-describedby="loan-income-hint erro-income"');
+});
+
+it('limits how many simulations one person runs per minute', function () {
+    $component = Livewire::actingAs($this->user)->test(SimulateLoan::class)
+        ->set('principal', '10.000,00')
+        ->set('rate', '1');
+
+    for ($i = 0; $i < SimulateLoan::SIMULATIONS_PER_MINUTE; $i++) {
+        $component->call('simulate')->assertSet('problem', null);
+    }
+
+    $component->call('simulate')
+        ->assertSet('result', null)
+        ->assertSet('problem', fn (?string $problem) => str_starts_with((string) $problem, 'Muitas simulações seguidas.'));
+
+    // Someone else is not affected, and the limit resets after a minute.
+    Livewire::actingAs(User::factory()->create())->test(SimulateLoan::class)
+        ->set('principal', '10.000,00')->set('rate', '1')->call('simulate')
+        ->assertSet('result.first', fn ($value) => is_string($value));
+
+    $this->actingAs($this->user);
+    $component->call('simulate')->assertSet('result', null);
+
+    $this->travel(61)->seconds();
+    $component->call('simulate')->assertSet('problem', null)->assertSet('result.first', fn ($value) => is_string($value));
+});

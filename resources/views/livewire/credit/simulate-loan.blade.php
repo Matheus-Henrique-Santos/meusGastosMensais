@@ -80,13 +80,13 @@
                 @php($commitment = $result['commitment'])
                 @php($formatted = $commitment === null ? null : number_format($commitment, 1, ',', '.').'%')
 
-                {{-- A new key per simulation, so x-init runs again: when the result is out of sight
-                     (the form sits above it below the xl breakpoint), bring it into view and move
-                     focus there, instead of leaving the person under the button wondering. --}}
+                {{-- A new key per simulation, so x-init runs again: when the result starts below the
+                     top third of the screen (the form sits above it below the xl breakpoint), bring it
+                     to the top and move focus there, instead of leaving the person under the button. --}}
                 <div wire:key="loan-result-{{ $runs }}" class="scroll-mt-20" x-data
                      x-init="$nextTick(() => {
                          const top = $el.getBoundingClientRect().top;
-                         if (top >= 0 && top <= window.innerHeight - 96) return;
+                         if (top >= 0 && top <= window.innerHeight / 3) return;
                          $el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
                          $refs.summary.focus({ preventScroll: true });
                      })">

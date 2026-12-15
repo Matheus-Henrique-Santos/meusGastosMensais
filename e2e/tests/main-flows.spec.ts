@@ -224,6 +224,7 @@ test('simulates a 420-month loan and keeps the table header over the rows', asyn
 
     // Scrolled to the end, the sticky header still sits on top of the rows.
     const table = page.getByRole('region', { name: /Parcelas/ });
+    await table.scrollIntoViewIfNeeded();
     await table.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     const header = await table.locator('thead').boundingBox();
     const box = await table.boundingBox();

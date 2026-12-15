@@ -83,14 +83,14 @@
                 {{-- A new key per simulation, so x-init runs again: when the result starts below the
                      top third of the screen (the form sits above it below the xl breakpoint), bring it
                      to the top and move focus there, instead of leaving the person under the button. --}}
-                <div wire:key="loan-result-{{ $runs }}" class="scroll-mt-20" x-data
+                <div wire:key="loan-result-{{ $runs }}" class="scroll-mt-4" x-data
                      x-init="$nextTick(() => {
                          const top = $el.getBoundingClientRect().top;
                          if (top >= 0 && top <= window.innerHeight / 3) return;
                          $el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
                          $refs.summary.focus({ preventScroll: true });
                      })">
-                    <p x-ref="summary" tabindex="-1" class="mb-4 text-sm font-medium text-ink-700 focus:outline-none">{{ $result['summary'] }} · {{ $result['method'] }}</p>
+                    <p x-ref="summary" tabindex="-1" class="mb-4 rounded-md text-sm font-medium text-ink-700 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-500">{{ $result['summary'] }} · {{ $result['method'] }}</p>
 
                     @if ($commitment !== null && $commitment > $limit)
                         <div role="alert" class="mb-4 rounded-xl border border-expense-100 bg-expense-50 px-4 py-3 text-sm text-expense-700">

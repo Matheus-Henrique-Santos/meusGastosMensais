@@ -81,12 +81,11 @@ class SimulateLoan extends Component
         $key = 'loan-simulations:'.$this->user()->id;
 
         if (RateLimiter::tooManyAttempts($key, self::SIMULATIONS_PER_MINUTE)) {
-            $this->complain('Muitas simulações seguidas. Espere '.RateLimiter::availableIn($key).' segundos e tente de novo.');
+            $seconds = max(1, RateLimiter::availableIn($key));
+            $this->complain('Muitas simulações seguidas. Espere '.$seconds.($seconds === 1 ? ' segundo' : ' segundos').' e tente de novo.');
 
             return;
         }
-
-        RateLimiter::hit($key);
 
         $this->validate([
             'principal' => ['required', new ValidMoney, function (string $attribute, mixed $value, Closure $fail): void {
@@ -118,6 +117,9 @@ class SimulateLoan extends Component
             'firstDueDate.after_or_equal' => 'O 1º vencimento não pode ser antes de hoje.',
             'firstDueDate.before_or_equal' => 'O 1º vencimento pode ser no máximo daqui a um ano.',
         ]);
+
+        // Only valid requests count: a typo should not cost a simulation.
+        RateLimiter::hit($key);
 
         $request = new LoanRequest(
             Money::parse($this->principal),

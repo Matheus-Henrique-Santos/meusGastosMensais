@@ -203,13 +203,16 @@ it('limits how many simulations one person runs per minute', function () {
         ->set('principal', '10.000,00')
         ->set('rate', '1');
 
+    // Invalid values do not use up the quota.
+    $component->set('term', '0')->call('simulate')->assertHasErrors('term')->set('term', '12');
+
     for ($i = 0; $i < SimulateLoan::SIMULATIONS_PER_MINUTE; $i++) {
         $component->call('simulate')->assertSet('problem', null);
     }
 
     $component->call('simulate')
         ->assertSet('result', null)
-        ->assertSet('problem', fn (?string $problem) => str_starts_with((string) $problem, 'Muitas simulações seguidas.'));
+        ->assertSet('problem', fn (?string $problem) => (bool) preg_match('/^Muitas simulações seguidas\. Espere \d+ segundos? e tente de novo\.$/u', (string) $problem));
 
     // Someone else is not affected, and the limit resets after a minute.
     Livewire::actingAs(User::factory()->create())->test(SimulateLoan::class)

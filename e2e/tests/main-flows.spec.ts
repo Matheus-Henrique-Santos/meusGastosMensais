@@ -246,5 +246,12 @@ test('brings the loan result into view and focus on a phone', async ({ browser }
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
     await shot(page, '22-mobile-loan-simulator');
+
+    // A second simulation moves to the new result again.
+    await page.getByLabel('Prazo (meses)').fill('36');
+    await page.getByRole('button', { name: 'Simular' }).click();
+    const second = page.getByText('R$ 10.000,00 em 36x a 1,99% a.m.');
+    await expect(second).toBeFocused();
+    await expect(second).toBeInViewport();
     await context.close();
 });

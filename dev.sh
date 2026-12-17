@@ -5,6 +5,7 @@
 #   ./dev.sh reset      apaga o banco e sobe de novo do zero (pede confirmação; -y pula)
 #   ./dev.sh logs       acompanha os logs (ex.: ./dev.sh logs queue)
 #   ./dev.sh status     mostra os containers e se o app responde
+#   ./dev.sh validate   sobe se preciso e roda os fluxos no navegador (prints e relatório em validacao/)
 # Pré-requisito: Docker com o plugin Compose v2 (Docker Desktop com WSL2 ou Docker Engine).
 # Portas: APP_PORT e MAILPIT_PORT no .env (padrão 8020 e 8045), ou na linha de comando:
 #   APP_PORT=9000 ./dev.sh
@@ -15,13 +16,13 @@ cd "$(dirname "$0")"
 fail() { echo "ERRO: $*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 ACTION="${1:-up}"
 [ $# -gt 0 ] && shift
 case "$ACTION" in
-    up | down | reset | logs | status) ;;
+    up | down | reset | logs | status | validate) ;;
     -h | --help | help) usage; exit 0 ;;
     *) usage >&2; fail "Comando desconhecido: '$ACTION'." ;;
 esac
@@ -95,9 +96,21 @@ up() {
     fail "O app não respondeu em $URL/up. Veja os logs acima."
 }
 
+# Validação de 1 comando: garante a stack de pé e roda a suíte e2e do CI contra ela;
+# e2e/validate.mjs instala o Playwright na 1ª vez e grava validacao/<data>/.
+validate() {
+    command -v node > /dev/null 2>&1 \
+        || fail "Node.js não encontrado (a validação usa o Playwright). Instale o Node 20+ (ex.: nvm install --lts)."
+    app_answers || up
+    node e2e/validate.mjs --base-url "$URL"
+}
+
 case "$ACTION" in
     up)
         up
+        ;;
+    validate)
+        validate
         ;;
     down)
         docker compose down

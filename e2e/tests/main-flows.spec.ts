@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEV_LOGIN, selectByText, shot, signIn } from './helpers';
+import { DEV_LOGIN, SHOTS_DIR, selectByText, shot, signIn } from './helpers';
 
 /**
  * The main flows of Meus Gastos against the Docker stack, as the development user
@@ -114,7 +114,7 @@ test('imports an OFX statement once and recognises it the second time', async ({
     }
 });
 
-test('sets a budget and shows how much of it was spent', async ({ page }) => {
+test('sets a budget, shows how much of it was spent and removes it', async ({ page }) => {
     await signIn(page);
 
     await page.goto('/orcamentos');
@@ -124,12 +124,20 @@ test('sets a budget and shows how much of it was spent', async ({ page }) => {
     const category = form.getByLabel('Categoria de despesa');
     // The demo books may already budget a category; pick one that is still free.
     const free = category.locator('option:not([disabled]):not([value=""])').first();
+    const name = ((await free.textContent()) ?? '').replace(/^[\s›]+/, '').trim();
     await category.selectOption((await free.getAttribute('value')) ?? '');
     await form.getByLabel(/Quanto pretende gastar/).fill('300,00');
     await form.getByRole('button', { name: 'Salvar' }).click();
     await expect(form).toBeHidden();
-    await expect(page.getByText('R$ 300,00').first()).toBeVisible();
+    const line = page.locator(`li[data-budget="${name}"], li[data-budget$=" › ${name}"]`);
+    await expect(line).toContainText('R$ 300,00');
     await shot(page, '10-budgets');
+
+    // Removed again: the category is free for the next run on the same database.
+    page.once('dialog', (dialog) => void dialog.accept());
+    await line.getByRole('button', { name: /^Excluir / }).click();
+    await expect(page.getByText('Orçamento excluído.')).toBeVisible();
+    await expect(line).toHaveCount(0);
 });
 
 test('the main screens open without errors', async ({ page }) => {
@@ -230,7 +238,7 @@ test('simulates a 420-month loan and keeps the table header over the rows', asyn
     const box = await table.boundingBox();
     expect(Math.abs((header?.y ?? 0) - (box?.y ?? 100)), 'header stuck to the top of the table').toBeLessThan(2);
     await expect(table.locator('tbody tr').last()).toBeInViewport();
-    await table.screenshot({ path: 'screenshots/21-loan-table-scrolled.png' });
+    await table.screenshot({ path: `${SHOTS_DIR}/21-loan-table-scrolled.png` });
 });
 
 test('brings the loan result into view and focus on a phone', async ({ browser }) => {

@@ -2,9 +2,15 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 export const DEV_LOGIN = { username: 'Matheus', password: '123' };
 
-/** Full-page screenshot kept as a CI artifact (e2e/screenshots). */
+/**
+ * Where the screenshots go: e2e/screenshots or, with `dev.sh validate`, the local
+ * report (SHOTS_DIR = validacao/<data>/screenshots).
+ */
+export const SHOTS_DIR = process.env.SHOTS_DIR ?? 'screenshots';
+
+/** Full-page screenshot kept for review. */
 export async function shot(page: Page, name: string): Promise<void> {
-    await page.screenshot({ path: `screenshots/${name}.png`, fullPage: true });
+    await page.screenshot({ path: `${SHOTS_DIR}/${name}.png`, fullPage: true });
 }
 
 export async function signIn(page: Page, login = DEV_LOGIN.username, password = DEV_LOGIN.password): Promise<void> {

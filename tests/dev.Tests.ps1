@@ -36,6 +36,7 @@ Describe 'Invoke-Sondagem' {
 
 Describe 'Get-ValidateArguments' {
     It 'passa a URL da porta em uso para o validate.mjs' {
-        Get-ValidateArguments 'http://localhost:9123' | Should -Be @('e2e/validate.mjs', '--base-url', 'http://localhost:9123')
+        $argumentos = Get-ValidateArguments 'http://localhost:9123'
+        $argumentos | Should -Be @('e2e/validate.mjs', '--base-url', 'http://localhost:9123')
     }
 }

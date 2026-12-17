@@ -152,6 +152,37 @@ curl -H "Authorization: Bearer <token>" http://localhost:8020/api/v1/accounts
 
 A especificação completa está em [`docs/openapi.json`](docs/openapi.json) (abre em qualquer visualizador OpenAPI, como o Swagger Editor).
 
+### Validar no seu PC
+
+Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo.
+
+```bash
+./dev.sh validate          # WSL / Linux
+```
+
+```powershell
+.\dev.ps1 Validate         # Windows (PowerShell 5.1 ou 7)
+```
+
+Precisa, além do Docker, do **Node.js 20+** (Windows: `winget install OpenJS.NodeJS.LTS`; WSL: `nvm install --lts`). Na primeira vez o script instala as dependências de `e2e/` e baixa o Chromium do Playwright (~150 MB, alguns minutos); depois a validação leva cerca de um minuto. No WSL, se o Chromium reclamar de biblioteca do sistema: `cd e2e && sudo npx playwright install-deps chromium`, uma vez.
+
+Ao final aparece o resumo e onde está o resultado, numa pasta nova por execução (fora do Git):
+
+```text
+Validação: 10/10 fluxos ok · 2 pulados (pedem o notifica-api)
+Relatório: validacao/2026-12-17_2110/relatorio/index.html
+Prints:    validacao/2026-12-17_2110/screenshots
+```
+
+| Em `validacao/<data>/` | O que é |
+|---|---|
+| `relatorio/index.html` | relatório do Playwright: cada fluxo, passo a passo, com tempo e erro; abra no navegador |
+| `screenshots/` | um print de cada tela importante, numerados na ordem do fluxo (`03-dashboard.png`, `08-import-preview.png`, `18-mobile-dashboard.png`, …) |
+| `falhas/` | só quando algo falha: print da tela no momento do erro e o *trace* (`npx playwright show-trace <arquivo>.zip`, dentro de `e2e/`) |
+| `resultado.json` | o mesmo resultado em JSON |
+
+O código de saída é 0 quando tudo passou e diferente de 0 quando algum fluxo falhou (`FALHOU` com o nome do fluxo) ou não rodou por vir depois de uma falha. A validação cria uma conta, lançamentos e um token novos a cada execução e pode rodar quantas vezes quiser no mesmo banco; para voltar ao zero, `./dev.sh reset -y`. Os 2 fluxos pulados são os do notifica-api, que rodam no job **Ecosystem e2e** do CI.
+
 ### Sem Docker
 
 Requisitos: PHP 8.3+, Composer, Node 22+ e PostgreSQL.
@@ -177,7 +208,7 @@ composer lint:check   # Pint
 
 Os testes rodam contra PostgreSQL (o banco de `meus_gastos_test`, configurado no `phpunit.xml`), porque parte das regras mora no banco — CHECKs e índices únicos que seguram duplicidade e concorrência. No CI, o mesmo conjunto roda em PHP 8.3 e 8.4, e um job sobe a stack Docker e testa o app e a API de ponta a ponta.
 
-Os fluxos principais também rodam no navegador com Playwright (pasta `e2e/`) contra a stack Docker: login como Matheus, conta nova, despesa/transferência/receita com saldo conferido, importação OFX (2ª vez reconhece os repetidos), orçamento, token de API criado na tela e usado na API, e as telas no celular. Para rodar localmente com a stack no ar: `cd e2e && npm ci && npx playwright install chromium && npx playwright test`.
+Os fluxos principais também rodam no navegador com Playwright (pasta `e2e/`) contra a stack Docker: login como Matheus, conta nova, despesa/transferência/receita com saldo conferido, importação OFX (2ª vez reconhece os repetidos), orçamento, token de API criado na tela e usado na API, e as telas no celular. O CI roda o próprio `validate`, duas vezes no mesmo banco (pelo `dev.sh` e pelo `dev.ps1`); veja [Validar no seu PC](#validar-no-seu-pc).
 
 Um segundo job (**Ecosystem e2e**) liga o app ao [notifica-api](https://github.com/Matheus-Henrique-Santos/notifica-api) de verdade, construído do código-fonte: `ALERTS_DRIVER=notifica-api`, rede Docker `eco` (`compose.eco.yaml`) e os templates `budget_alert` e `household_invitation` registrados pela API antes de subir o app. Ele roda os fluxos principais e depois `e2e/tests/services.spec.ts` (`ECO=1`): um orçamento estourado vira mensagem no serviço e chega ao Mailpit **do notifica-api** (e não ao do app), e reenviar o mesmo aviso — como faria uma nova tentativa da fila, com a mesma `Idempotency-Key` — devolve a mensagem original (200) já `sent`, sem um segundo e-mail. Para repetir na sua máquina, siga os comandos do topo de `compose.eco.yaml`.
 

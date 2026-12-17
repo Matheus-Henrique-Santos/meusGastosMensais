@@ -1,14 +1,17 @@
-# Testes do dev.ps1 (Pester 5). Carrega só a função Invoke-Sondagem pelo AST,
+# Testes do dev.ps1 (Pester 5). Carrega só as funções testadas pelo AST,
 # sem executar o script (que subiria a stack).
 BeforeAll {
     $erros = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile(
         (Join-Path $PSScriptRoot '..' 'dev.ps1'), [ref]$null, [ref]$erros)
-    $funcao = $ast.Find({
-            param($no)
-            $no -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $no.Name -eq 'Invoke-Sondagem'
-        }, $true)
-    . ([scriptblock]::Create($funcao.Extent.Text))
+    foreach ($nome in 'Invoke-Sondagem', 'Get-ValidateArguments') {
+        $funcao = $ast.Find({
+                param($no)
+                $no -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $no.Name -eq $nome
+            }.GetNewClosure(), $true)
+        if (-not $funcao) { throw "Função $nome não encontrada no dev.ps1" }
+        . ([scriptblock]::Create($funcao.Extent.Text))
+    }
 }
 
 Describe 'Invoke-Sondagem' {
@@ -28,5 +31,12 @@ Describe 'Invoke-Sondagem' {
         $r = Invoke-Sondagem { sh -c 'echo aviso >&2; echo pronto' }
         $r.Ok | Should -BeTrue
         $r.Saida | Should -Be 'pronto'
+    }
+}
+
+Describe 'Get-ValidateArguments' {
+    It 'passa a URL da porta em uso para o validate.mjs' {
+        $argumentos = Get-ValidateArguments 'http://localhost:9123'
+        $argumentos | Should -Be @('e2e/validate.mjs', '--base-url', 'http://localhost:9123')
     }
 }

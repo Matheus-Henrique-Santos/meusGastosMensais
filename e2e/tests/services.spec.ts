@@ -38,7 +38,9 @@ test('a blown budget reaches Matheus through notifica-api', async ({ page, reque
     await page.getByRole('button', { name: /Novo orçamento|Criar orçamento/ }).first().click();
     let form = page.getByRole('dialog');
     const category = form.getByLabel('Categoria de despesa');
-    const free = category.locator('option:not([disabled]):not([value=""])').first();
+    // The last one: main-flows budgets (and frees again) the first, whose own alert would
+    // reach the same inbox with the same subject.
+    const free = category.locator('option:not([disabled]):not([value=""])').last();
     const categoryId = (await free.getAttribute('value')) ?? '';
     const categoryName = ((await free.textContent()) ?? '').replace(/[\s ›]+/g, ' ').trim();
     expect(categoryId).not.toBe('');

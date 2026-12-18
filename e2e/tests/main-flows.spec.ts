@@ -241,6 +241,30 @@ test('simulates a 420-month loan and keeps the table header over the rows', asyn
     await table.screenshot({ path: `${SHOTS_DIR}/21-loan-table-scrolled.png` });
 });
 
+test('keeps the keyboard focus on the button after a submit on a desktop', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/simulador');
+
+    // Refused: the focus stays where the person was, not back at the top of the page.
+    const simulate = page.locator('form').getByRole('button', { name: 'Simular' });
+    await simulate.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Informe o valor do empréstimo.')).toBeVisible();
+    await expect(simulate).toBeFocused();
+
+    await page.getByLabel('Valor do empréstimo').fill('10.000,00');
+    await page.getByLabel('Juros ao mês (%)').fill('1,99');
+
+    // Accepted: the result shows up beside the form, so the next Tab goes into it.
+    await simulate.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('R$ 10.000,00 em 12x a 1,99% a.m.')).toBeVisible();
+    await expect(simulate).toBeFocused();
+    await shot(page, '23-loan-keyboard-focus');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('region', { name: /Parcelas/ })).toBeFocused();
+});
+
 test('brings the loan result into view and focus on a phone', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await context.newPage();

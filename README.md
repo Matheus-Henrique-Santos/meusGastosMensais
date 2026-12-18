@@ -154,7 +154,7 @@ A especificação completa está em [`docs/openapi.json`](docs/openapi.json) (ab
 
 ### Validar no seu PC
 
-Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo.
+Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo (inclusive só com o teclado).
 
 ```bash
 ./dev.sh validate          # WSL / Linux
@@ -169,7 +169,7 @@ Precisa, além do Docker, do **Node.js 20+** (Windows: `winget install OpenJS.No
 Ao final aparece o resumo e onde está o resultado, numa pasta nova por execução (fora do Git):
 
 ```text
-Validação: 10/10 fluxos ok · 2 pulados (pedem o notifica-api)
+Validação: 11/11 fluxos ok · 2 pulados (pedem o notifica-api)
 Relatório: validacao/2026-12-17_2110/relatorio/index.html
 Prints:    validacao/2026-12-17_2110/screenshots
 ```

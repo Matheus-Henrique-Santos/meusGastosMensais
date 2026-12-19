@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { shot, signIn } from './helpers';
+import { expectAccessibleScreens, shot, signIn } from './helpers';
 
 /**
  * Meus Gastos plugged into the real notifica-api (CI job "Ecosystem e2e",
@@ -11,6 +11,8 @@ import { shot, signIn } from './helpers';
  */
 test.skip(process.env.ECO !== '1', 'needs notifica-api (ECO=1, compose.eco.yaml)');
 test.describe.configure({ mode: 'serial' });
+
+test.afterAll(() => expectAccessibleScreens());
 
 const NOTIFICA = process.env.NOTIFICA_URL ?? 'http://127.0.0.1:8090';
 const NOTIFICA_KEY = process.env.NOTIFICA_KEY ?? 'nt_dev_matheus_123';
@@ -78,7 +80,7 @@ test('a blown budget reaches Matheus through notifica-api', async ({ page, reque
 
     await page.goto(`${NOTIFICA_MAILPIT}/view/${mail!.ID}`);
     await expect(page.getByText(headline).first()).toBeVisible();
-    await shot(page, '20-eco-budget-alert-via-notifica');
+    await shot(page, '20-eco-budget-alert-via-notifica', { audit: false });
 });
 
 test('a retried alert is the same message in notifica-api, sent once', async ({ request }) => {

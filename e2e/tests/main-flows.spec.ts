@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEV_LOGIN, SHOTS_DIR, selectByText, shot, signIn } from './helpers';
+import { DEV_LOGIN, SHOTS_DIR, expectAccessibleScreens, expectFocusedError, selectByText, shot, signIn } from './helpers';
 
 /**
  * The main flows of Meus Gastos against the Docker stack, as the development user
@@ -7,6 +7,8 @@ import { DEV_LOGIN, SHOTS_DIR, selectByText, shot, signIn } from './helpers';
  * account created by the first one.
  */
 test.describe.configure({ mode: 'serial' });
+
+test.afterAll(() => expectAccessibleScreens());
 
 const ACCOUNT = `Conta E2E ${Date.now().toString().slice(-6)}`;
 const OFX = '../tests/Fixtures/statements/extrato-xml.ofx';
@@ -19,7 +21,7 @@ test('the login page refuses a wrong password with a generic message', async ({ 
     await page.getByLabel('Senha').fill('errada');
     await page.getByRole('button', { name: 'Entrar' }).click();
 
-    await expect(page.getByText('Usuário, e-mail ou senha incorretos.')).toBeVisible();
+    await expectFocusedError(page.getByLabel('E-mail ou usuário'), 'Usuário, e-mail ou senha incorretos.');
     await expect(page).toHaveURL(/\/entrar$/);
     await shot(page, '02-login-error');
 });
@@ -55,7 +57,7 @@ test('creates an account and records an expense, a transfer and an income', asyn
     await form.getByText('Despesa', { exact: true }).click();
     await form.getByLabel('Descrição').fill('Compra do mês (e2e)');
     await form.getByRole('button', { name: 'Salvar' }).click();
-    await expect(form.locator('#transaction-amount')).toHaveAttribute('aria-invalid', 'true');
+    await expectFocusedError(form.locator('#transaction-amount'), /Informe o valor/);
     await shot(page, '05-transaction-validation');
 
     await form.getByLabel('Valor').fill('250,50');
@@ -241,16 +243,15 @@ test('simulates a 420-month loan and keeps the table header over the rows', asyn
     await table.screenshot({ path: `${SHOTS_DIR}/21-loan-table-scrolled.png` });
 });
 
-test('keeps the keyboard focus on the button after a submit on a desktop', async ({ page }) => {
+test('takes the keyboard focus to the first error, and keeps it on the button without one', async ({ page }) => {
     await signIn(page);
     await page.goto('/simulador');
 
-    // Refused: the focus stays where the person was, not back at the top of the page.
+    // Refused: the focus goes to the field to fix, not back to the top of the page.
     const simulate = page.locator('form').getByRole('button', { name: 'Simular' });
     await simulate.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByText('Informe o valor do empréstimo.')).toBeVisible();
-    await expect(simulate).toBeFocused();
+    await expectFocusedError(page.getByLabel('Valor do empréstimo'), /Informe o valor do empréstimo\./);
 
     await page.getByLabel('Valor do empréstimo').fill('10.000,00');
     await page.getByLabel('Juros ao mês (%)').fill('1,99');

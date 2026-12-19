@@ -23,7 +23,7 @@
     @else
         <div class="space-y-4">
             @foreach ($connections as $connection)
-                <section wire:key="connection-{{ $connection->id }}" @class(['card p-5', 'opacity-60' => $connection->status === \App\Enums\ConnectionStatus::Disconnected])>
+                <section wire:key="connection-{{ $connection->id }}" @class(['card p-5', 'bg-ink-50 shadow-none' => $connection->status === \App\Enums\ConnectionStatus::Disconnected])>
                     <div class="flex flex-wrap items-start gap-3">
                         <div class="min-w-0 flex-1">
                             <h2 class="font-semibold text-ink-900">{{ $banking->label($connection->provider) }}</h2>

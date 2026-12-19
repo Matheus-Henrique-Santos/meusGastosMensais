@@ -137,15 +137,15 @@
 
                 <ul class="mt-5 max-h-[32rem] divide-y divide-ink-100 overflow-y-auto rounded-2xl border border-ink-100">
                     @foreach ($rows as $i => $row)
-                        <li wire:key="row-{{ $i }}" @class(['flex items-center gap-3 px-4 py-2.5 text-sm', 'opacity-50' => $row['duplicate']])>
+                        <li wire:key="row-{{ $i }}" @class(['flex items-center gap-3 px-4 py-2.5 text-sm', 'bg-ink-50' => $row['duplicate']])>
                             <span class="w-20 shrink-0 text-ink-500 tabular-nums">{{ \Carbon\CarbonImmutable::parse($row['date'])->format('d/m/Y') }}</span>
-                            <span class="min-w-0 flex-1 truncate text-ink-800">{{ $row['description'] }}</span>
+                            <span @class(['min-w-0 flex-1 truncate', $row['duplicate'] ? 'text-ink-500' : 'text-ink-800'])>{{ $row['description'] }}</span>
                             @if ($row['duplicate'])
                                 <span class="shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600">Já importado</span>
                             @elseif ($row['category'])
                                 <span class="hidden shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:inline" title="Categoria definida por uma regra">{{ $row['category'] }}</span>
                             @endif
-                            <span @class(['w-28 shrink-0 text-right font-semibold tabular-nums', 'text-expense-600' => $row['amount'] < 0, 'text-income-600' => $row['amount'] >= 0])>
+                            <span @class(['w-28 shrink-0 text-right font-semibold tabular-nums', 'text-ink-500' => $row['duplicate'], 'text-expense-600' => ! $row['duplicate'] && $row['amount'] < 0, 'text-income-600' => ! $row['duplicate'] && $row['amount'] >= 0])>
                                 {{ \App\Support\Money::fromCents($row['amount'])->format() }}
                             </span>
                         </li>

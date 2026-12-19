@@ -25,7 +25,8 @@ class StoreTransactionRequest extends FormRequest
         return [
             'type' => ['required', Rule::enum(TransactionType::class)],
             'amount' => ['required', 'integer', 'min:1', 'max:'.self::MAX_CENTS],
-            'occurred_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:1970-01-01', 'before_or_equal:2100-12-31'],
+            // Stops at the first error: a date in another format would also "fail" both limits.
+            'occurred_on' => ['bail', 'required', 'date_format:Y-m-d', 'after_or_equal:1970-01-01', 'before_or_equal:2100-12-31'],
             'description' => ['required', 'string', 'max:140'],
             'account_id' => ['required', 'integer'],
             'to_account_id' => ['required_if:type,'.TransactionType::Transfer->value, 'nullable', 'integer'],

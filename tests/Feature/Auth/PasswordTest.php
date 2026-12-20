@@ -46,8 +46,8 @@ it('answers the same for known and unknown e-mails, leaving the lookup to the qu
 
     foreach (['Ana@Example.com ', 'ninguem@example.com'] as $email) {
         $response = $this->followingRedirects()->post(route('password.email'), ['email' => $email])->assertOk();
-        preg_match('/role="status">([^<]+)</', (string) $response->getContent(), $status);
-        $answers[] = $status[1] ?? null;
+        preg_match('/role="status"[^>]*>([^<]+)</', (string) $response->getContent(), $status);
+        $answers[] = trim($status[1] ?? '');
     }
 
     expect($answers[0])->toContain('Se houver uma conta com este e-mail')->toBe($answers[1]);

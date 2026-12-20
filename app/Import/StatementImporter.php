@@ -77,9 +77,8 @@ class StatementImporter
     public function import(User $user, Account $account, array $lines, string $filename, string $format): ImportBatch
     {
         return DB::transaction(function () use ($user, $account, $lines, $filename, $format): ImportBatch {
-            // One import at a time per person: the bank account and the card may come in at once,
-            // and each has to see the payment the other wrote.
-            User::query()->whereKey($account->user_id)->lock('for no key update')->value('id');
+            // Each import has to see the payment that the one of the other account wrote.
+            $this->ledger->lockImports($account->user_id);
 
             $rows = $this->preview($account, $lines);
             $batch = new ImportBatch([

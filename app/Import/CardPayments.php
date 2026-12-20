@@ -7,6 +7,7 @@ use App\Enums\TransactionType;
 use App\Finance\InvoiceSummary;
 use App\Models\Account;
 use App\Models\Transaction;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -51,7 +52,7 @@ final class CardPayments
             return null;
         }
 
-        $leg = self::near(Transaction::query(), $line)
+        $leg = self::near(Transaction::query(), $line->date)
             ->where('account_id', $this->account->id)
             ->where('type', TransactionType::Transfer)
             ->where('amount', $line->amount->cents)
@@ -145,16 +146,16 @@ final class CardPayments
     }
 
     /**
-     * Entries dated close enough to the line to be the same payment.
+     * Entries dated close enough to be the same payment.
      *
      * @param  Builder<Transaction>  $query
      * @return Builder<Transaction>
      */
-    public static function near(Builder $query, StatementLine $line): Builder
+    public static function near(Builder $query, CarbonImmutable $date): Builder
     {
         return $query->whereBetween('occurred_on', [
-            $line->date->subDays(self::DAYS)->toDateString(),
-            $line->date->addDays(self::DAYS)->toDateString(),
+            $date->subDays(self::DAYS)->toDateString(),
+            $date->addDays(self::DAYS)->toDateString(),
         ]);
     }
 

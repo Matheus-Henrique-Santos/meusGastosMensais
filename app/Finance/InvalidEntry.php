@@ -80,6 +80,16 @@ final class InvalidEntry extends DomainException
         return new self('Pague a fatura a partir de outra conta sua.', 'accountId');
     }
 
+    public static function notACardPayment(): self
+    {
+        return new self('Só uma despesa inteira de uma conta, ou o pagamento de uma fatura, muda desse jeito.', 'cardId');
+    }
+
+    public static function notACard(): self
+    {
+        return new self('Escolha um cartão de crédito com fechamento e vencimento definidos.', 'cardId');
+    }
+
     public static function unknownInvoice(): self
     {
         return new self('Escolha uma fatura do cartão de destino.', 'invoiceId');

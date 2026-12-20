@@ -61,10 +61,11 @@ function importLines(Account $account, array $lines): int
     )->imported_count;
 }
 
-/** Status of the card's invoices, by month. */
+/** Status of the card's invoices that have something on them, by month. */
 function invoiceStatuses(Account $card): array
 {
     return collect(InvoiceSummary::forCard($card))
+        ->reject(fn (InvoiceSummary $summary) => $summary->total->isZero() && $summary->paid->isZero())
         ->mapWithKeys(fn (InvoiceSummary $summary) => [$summary->invoice->reference_month->format('Y-m') => $summary->status()])
         ->all();
 }
@@ -136,6 +137,42 @@ it('recognises a payment already recorded by the person, on both sides', functio
         ->and(Transaction::query()->where('type', TransactionType::Transfer)->count())->toBe(0);
 });
 
+it('confirms a payment that was only scheduled', function (string $account, string $date, string $amount, string $description) {
+    app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Transfer,
+        amount: Money::parse('1.500,00'),
+        occurredOn: CarbonImmutable::parse('2026-12-10'),
+        description: 'Pagar o cartão',
+        accountId: $this->checking->id,
+        paid: false,
+        toAccountId: $this->card->id,
+    ));
+    expect(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Overdue]);
+
+    importLines($this->{$account}, [[$date, $amount, $description]]);
+
+    expect(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Paid])
+        ->and(Transaction::query()->where('type', TransactionType::Transfer)->where('paid', true)->count())->toBe(2);
+})->with([
+    'by the bank account' => ['checking', '2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO'],
+    'by the card' => ['card', '2026-12-11', '1500,00', 'PAGAMENTO RECEBIDO'],
+]);
+
+it('does not take a bill for part of the invoice because a word of it is in the name of the card', function (string $card, string $description) {
+    $this->card->update(['name' => $card]);
+
+    importLines($this->checking, [['2026-12-10', '-120,00', $description]]);
+
+    expect(Transaction::query()->where('account_id', $this->checking->id)->sole()->type)->toBe(TransactionType::Expense);
+})->with([
+    ['Cartão Banco do Brasil', 'DEB AUTOMATICO TELEFONICA BRASIL'],
+    ['Cartão Banco do Brasil', 'PAGTO FATURA CARTAO TIM BRASIL'],
+    ['Cartão Mercado Pago', 'CARTAO DEBITO MERCADO SAO JOAO'],
+    ['Cartão Itaú', 'DEB AUT ITAU CONSORCIO'],
+    ['Cartão Itaú', 'DEB AUT ITAU PREVIDENCIA'],
+    ['Cartão Itaú Black', 'PAGTO CARTAO ITAU'],
+]);
+
 it('keeps as an expense what no card confirms', function (string $date, string $amount, string $description) {
     importLines($this->checking, [[$date, $amount, $description]]);
 
@@ -175,6 +212,36 @@ it('pays two invoices with two payments of the same statement', function () {
     importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO'], ['2026-11-09', '-400,00', 'PAGTO FATURA CARTAO']]);
 
     expect(invoiceStatuses($this->card))->toBe(['2026-11' => InvoiceStatus::Paid, '2026-12' => InvoiceStatus::Paid]);
+});
+
+it('pays the right invoices when the statements come newest first', function () {
+    chargeCard($this->card, '400,00', '2026-10-20');
+
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO']]);
+    expect(invoiceStatuses($this->card))->toBe(['2026-11' => InvoiceStatus::Overdue, '2026-12' => InvoiceStatus::Paid]);
+
+    importLines($this->checking, [['2026-11-09', '-400,00', 'PAGTO FATURA CARTAO']]);
+    expect(invoiceStatuses($this->card))->toBe(['2026-11' => InvoiceStatus::Paid, '2026-12' => InvoiceStatus::Paid])
+        ->and(Transaction::query()->where('account_id', $this->checking->id)->where('type', TransactionType::Expense)->count())->toBe(0);
+});
+
+it('joins each card with the expense that names it', function () {
+    $blue = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Azul']);
+    $green = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Verde']);
+    importLines($this->checking, [['2026-12-10', '-500,00', 'PAGTO FATURA CARTAO VERDE'], ['2026-12-10', '-500,00', 'PAGTO FATURA CARTAO AZUL']]);
+
+    // Only the expense of the other card is left for this one: not its own.
+    importLines($this->card, [['2026-12-10', '500,00', 'PAGAMENTO RECEBIDO']]);
+    expect(Transaction::query()->where('type', TransactionType::Transfer)->count())->toBe(0);
+
+    importLines($blue, [['2026-12-10', '500,00', 'PAGAMENTO RECEBIDO']]);
+    importLines($green, [['2026-12-10', '500,00', 'PAGAMENTO RECEBIDO']]);
+
+    $pairs = Transaction::query()->where('type', TransactionType::Transfer)->get()->groupBy('transfer_id')
+        ->map(fn ($legs) => [$legs->firstWhere('account_id', $this->checking->id)->description, $legs->firstWhere('account_id', '!=', $this->checking->id)->account_id])
+        ->values()->all();
+
+    expect($pairs)->toEqualCanonicalizing([['PAGTO FATURA CARTAO AZUL', $blue->id], ['PAGTO FATURA CARTAO VERDE', $green->id]]);
 });
 
 it('never touches the cards of someone else', function () {

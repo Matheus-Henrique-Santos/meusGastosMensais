@@ -66,7 +66,8 @@ class BankSync
                     $written += $batch->imported_count;
                 }
 
-                $link->forceFill(['synced_through' => $today])->save();
+                // Linked to another account meanwhile, that one still has to read everything.
+                BankAccountLink::query()->whereKey($link->id)->where('account_id', $account->id)->update(['synced_through' => $today->toDateString()]);
             }
         } catch (ProviderUnavailable $e) {
             return $this->fail($connection, $e->getMessage(), $written);

@@ -13,8 +13,8 @@ final class Text
 {
     /** Words of statements and card names that say nothing about which card it is. */
     private const COMMON_WORDS = [
-        'aut', 'automatico', 'banco', 'card', 'cartao', 'cartoes', 'conta', 'credito', 'da', 'de', 'deb', 'debito',
-        'do', 'em', 'fatura', 'faturas', 'int', 'meu', 'pag', 'pagamento', 'pagto', 'pgto', 'ref',
+        'aut', 'automatico', 'banco', 'brasil', 'card', 'cartao', 'cartoes', 'conta', 'credito', 'da', 'de', 'deb', 'debito',
+        'do', 'em', 'fatura', 'faturas', 'int', 'mercado', 'meu', 'pag', 'pagamento', 'pago', 'pagto', 'pgto', 'ref',
     ];
 
     public static function toUtf8(string $content): string
@@ -78,7 +78,15 @@ final class Text
         $text = self::normalize($description);
 
         return preg_match('/\b(faturas?|cartao|cartoes|card|deb(ito)? (automatico|aut))\b/', $text) === 1
-            && preg_match('/\b(compra|anuidade|tarifa|saque|seguro|estorno|cancelamento|devolucao|reembolso)\b/', $text) !== 1;
+            && preg_match('/\b(compra|anuidade|tarifa|saque|seguros?|consorcio|estorno|cancelamento|devolucao|reembolso)\b/', $text) !== 1
+            // "Cartão débito" is a purchase, unless it goes on as "débito automático/em conta".
+            && preg_match('/\b(cartao|card) (de )?deb(ito)?\b(?! (aut|automatico|em conta))/', $text) !== 1;
+    }
+
+    /** Stronger than a "fatura" or a direct debit, which any company may charge. */
+    public static function mentionsCard(string $description): bool
+    {
+        return preg_match('/\b(cartao|cartoes|card)\b/', self::normalize($description)) === 1;
     }
 
     /**

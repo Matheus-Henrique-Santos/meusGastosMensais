@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AlertChannel;
+use App\Notifications\ResetPasswordLink;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -11,6 +12,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Laravel\Sanctum\HasApiTokens;
+use SensitiveParameter;
 
 /**
  * @property int $id
@@ -36,6 +38,16 @@ class User extends Authenticatable
     protected $attributes = ['phone' => null, 'alert_channel' => 'email'];
 
     protected $hidden = ['password', 'remember_token'];
+
+    /**
+     * Called by the password broker with the plain token, the only time it exists.
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification(#[SensitiveParameter] $token): void
+    {
+        $this->notify(new ResetPasswordLink($token));
+    }
 
     /**
      * @return HasMany<Account, $this>

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { DEV_LOGIN, SHOTS_DIR, expectAccessibleScreens, expectFocusedError, selectByText, shot, signIn } from './helpers';
 
 /**
@@ -11,6 +11,8 @@ test.describe.configure({ mode: 'serial' });
 test.afterAll(() => expectAccessibleScreens());
 
 const ACCOUNT = `Conta E2E ${Date.now().toString().slice(-6)}`;
+/** Where the stack delivers its e-mails; validate passes the port when it is not the default. */
+const MAILPIT_URL = process.env.MAILPIT_URL ?? `http://localhost:${process.env.MAILPIT_PORT ?? '8045'}`;
 const OFX = '../tests/Fixtures/statements/extrato-xml.ofx';
 
 test('the login page refuses a wrong password with a generic message', async ({ page }) => {
@@ -171,6 +173,8 @@ test('confirms a pending charge on the card invoice, on a phone too', async ({ p
     await expect(phone.getByRole('button', { name: `Confirmar a cobrança de ${charge}` })).toBeVisible();
     const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
+    const description = phone.locator('li', { hasText: charge }).getByText(charge);
+    expect(await description.evaluate((el) => el.scrollWidth <= el.clientWidth), 'description truncated').toBe(true);
     await shot(phone, '25-mobile-card-invoice-pending');
     await context.close();
 
@@ -223,6 +227,95 @@ test('creates an API token on screen and uses it against the API', async ({ page
         headers: { Accept: 'application/json', Authorization: `Bearer ${secret}` },
     });
     expect(transactions.status()).toBe(403);
+});
+
+/** Waits for the queue worker to deliver an e-mail and returns its HTML. */
+async function mailHtml(request: APIRequestContext, query: string): Promise<string> {
+    let id = '';
+    await expect
+        .poll(
+            async () => {
+                const inbox = await request.get(`${MAILPIT_URL}/api/v1/search`, { params: { query } });
+                const { messages } = (await inbox.json()) as { messages: { ID: string }[] };
+                id = messages[0]?.ID ?? '';
+                return id;
+            },
+            { message: `e-mail in Mailpit: ${query}`, timeout: 30_000 },
+        )
+        .not.toBe('');
+    return ((await (await request.get(`${MAILPIT_URL}/api/v1/message/${id}`)).json()) as { HTML: string }).HTML;
+}
+
+test('a forgotten password, and a change that signs out the other browser', async ({ page, request, browser }) => {
+    const stamp = Date.now().toString().slice(-6);
+    const email = `senha${stamp}@example.com`;
+    await page.goto('/cadastro');
+    await page.getByLabel('Nome').fill('Pessoa Esquecida');
+    await page.getByLabel('E-mail').fill(email);
+    await page.getByLabel('Senha', { exact: true }).fill('senha-antiga-1');
+    await page.getByLabel('Confirme a senha').fill('senha-antiga-1');
+    await page.getByRole('button', { name: /Criar/ }).click();
+    await expect(page).toHaveURL(/\/painel$/);
+
+    // Another browser of the same person, signed in with the old password.
+    const other = await browser.newContext({ locale: 'pt-BR' });
+    const otherPage = await other.newPage();
+    await signIn(otherPage, email, 'senha-antiga-1');
+    await page.getByRole('button', { name: 'Sair' }).click();
+
+    // The answer is the same for an e-mail without an account.
+    await page.goto('/entrar');
+    await page.getByRole('link', { name: 'Esqueci minha senha' }).click();
+    for (const address of [`ninguem${stamp}@example.com`, email]) {
+        await page.getByLabel('E-mail').fill(address);
+        await page.getByRole('button', { name: 'Enviar link' }).click();
+        await expect(page.getByRole('status')).toContainText('Se houver uma conta com este e-mail');
+        await expect(page.getByLabel('E-mail')).toHaveValue('');
+    }
+    await shot(page, '26-forgot-password');
+
+    const html = await mailHtml(request, `to:"${email}" subject:"nova senha"`);
+    const link = html.match(/href="([^"]*\/redefinir-senha\/[^"]+)"/)?.[1];
+    expect(link, 'reset link in the e-mail').toBeTruthy();
+    const reset = new URL(link!.replaceAll('&amp;', '&'));
+
+    await page.goto(reset.pathname + reset.search);
+    await expect(page.getByLabel('E-mail')).toHaveValue(email);
+    await page.getByLabel('Nova senha', { exact: true }).fill('curta');
+    await page.getByLabel('Confirme a nova senha').fill('curta');
+    await page.getByRole('button', { name: 'Salvar nova senha' }).click();
+    await expectFocusedError(page.getByLabel('Nova senha', { exact: true }), /pelo menos 8 caracteres/);
+    await shot(page, '27-reset-password-error');
+    await page.getByLabel('Nova senha', { exact: true }).fill('senha-nova-2');
+    await page.getByLabel('Confirme a nova senha').fill('senha-nova-2');
+    await page.getByRole('button', { name: 'Salvar nova senha' }).click();
+    await expect(page.getByRole('status')).toContainText('Senha alterada. Entre com a nova senha.');
+    await shot(page, '28-password-reset');
+
+    await otherPage.goto('/painel');
+    await expect(otherPage).toHaveURL(/\/entrar$/);
+    await signIn(otherPage, email, 'senha-nova-2');
+
+    // Signed in: the change keeps this browser and drops the other one.
+    await signIn(page, email, 'senha-nova-2');
+    await page.getByRole('link', { name: 'Trocar senha' }).click();
+    const change = async (current: string): Promise<void> => {
+        await page.getByLabel('Senha atual').fill(current);
+        await page.getByLabel('Nova senha', { exact: true }).fill('senha-final-3');
+        await page.getByLabel('Confirme a nova senha').fill('senha-final-3');
+        await page.getByRole('button', { name: 'Trocar senha' }).click();
+    };
+    await change('senha-antiga-1');
+    await expectFocusedError(page.getByLabel('Senha atual'), 'A senha atual não confere.');
+    await shot(page, '29-change-password-error');
+    await change('senha-nova-2');
+    await expect(page.getByRole('status')).toContainText('Senha alterada.');
+    await page.goto('/painel');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Pessoa');
+    await otherPage.goto('/painel');
+    await expect(otherPage).toHaveURL(/\/entrar$/);
+    await mailHtml(request, `to:"${email}" subject:"alterada"`);
+    await other.close();
 });
 
 test('works on a phone screen and signs out', async ({ browser }) => {

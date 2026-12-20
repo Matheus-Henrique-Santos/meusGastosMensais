@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Controllers\Auth\ForgotPasswordController;
+use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\Auth\ResetPasswordController;
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InvitationController;
@@ -19,6 +22,17 @@ Route::middleware('guest')->group(function () {
         ->middleware('throttle:login')
         ->name('login.store');
 });
+
+// Not for guests only: the link in the e-mail, and asking for another when it expired,
+// must work in a browser that is signed in.
+Route::get('/esqueci-minha-senha', [ForgotPasswordController::class, 'create'])->name('password.request');
+Route::post('/esqueci-minha-senha', [ForgotPasswordController::class, 'store'])
+    ->middleware('throttle:password-email')
+    ->name('password.email');
+Route::get('/redefinir-senha/{token}', [ResetPasswordController::class, 'edit'])->name('password.reset');
+Route::post('/redefinir-senha', [ResetPasswordController::class, 'update'])
+    ->middleware('throttle:password-reset')
+    ->name('password.update');
 
 Route::middleware('auth')->group(function () {
     Route::post('/sair', [SessionController::class, 'destroy'])->name('logout');
@@ -41,6 +55,10 @@ Route::middleware('auth')->group(function () {
 
     Route::view('/perfil/avisos', 'profile.alerts')->name('profile.alerts');
     Route::view('/perfil/tokens', 'profile.tokens')->name('profile.tokens');
+    Route::get('/perfil/senha', [PasswordController::class, 'edit'])->name('account.password.edit');
+    Route::put('/perfil/senha', [PasswordController::class, 'update'])
+        ->middleware('throttle:password-change')
+        ->name('account.password.update');
 
     Route::get('/convites/{token}', [InvitationController::class, 'show'])->name('invitations.show');
     Route::post('/convites/{token}', [InvitationController::class, 'accept'])

@@ -4,6 +4,7 @@ use App\Enums\Frequency;
 use App\Enums\TransactionType;
 use App\Finance\RecurringGenerator;
 use App\Livewire\Recurring\RecurringManager;
+use App\Livewire\Transactions\TransactionList;
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\RecurringTransaction;
@@ -88,6 +89,52 @@ it('clears the category when switching between expense and income', function () 
         ->assertSet('form.categoryId', '')
         ->assertSee('Salário')
         ->assertDontSee('Moradia');
+});
+
+it('does not bring back an occurrence already paid on another day or deleted when the amount changes', function () {
+    Livewire::actingAs($this->user)->test(RecurringManager::class)
+        ->call('create')
+        ->set('form.description', 'Faxina')
+        ->set('form.amount', '200,00')
+        ->set('form.accountId', (string) $this->account->id)
+        ->set('form.frequency', Frequency::Weekly->value)
+        ->set('form.startsOn', '2026-12-10')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $at = fn (string $date): Transaction => Transaction::query()->whereDate('occurred_on', $date)->sole();
+
+    Livewire::test(TransactionList::class)
+        ->call('edit', $at('2026-12-10')->id)
+        ->set('form.occurredOn', '2026-12-05')
+        ->set('form.paid', true)
+        ->call('save')
+        ->assertHasNoErrors()
+        ->call('delete', $at('2026-12-17')->id);
+
+    $edit = fn (string $field, string $value) => Livewire::test(RecurringManager::class)
+        ->call('edit', RecurringTransaction::query()->sole()->id)
+        ->set($field, $value)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $edit('form.amount', '250,00');
+
+    $entries = fn (): array => Transaction::query()->orderBy('occurred_on')->get()
+        ->mapWithKeys(fn (Transaction $t): array => [$t->occurred_on->toDateString() => $t->amount->cents])->all();
+
+    expect($entries())->toBe(['2026-12-05' => -20000, '2026-12-24' => -25000, '2026-12-31' => -25000]);
+
+    // Ending sooner and changing one's mind.
+    $edit('form.endsOn', '2026-12-25');
+    expect(array_keys($entries()))->toBe(['2026-12-05', '2026-12-24']);
+
+    $edit('form.endsOn', '');
+    expect(array_keys($entries()))->toBe(['2026-12-05', '2026-12-24', '2026-12-31']);
+
+    // Another day of the week is another schedule.
+    $edit('form.startsOn', '2026-12-11');
+    expect(array_keys($entries()))->toBe(['2026-12-05', '2026-12-11', '2026-12-18', '2026-12-25', '2027-01-01']);
 });
 
 it('edits only what is ahead and deletes keeping the past', function () {

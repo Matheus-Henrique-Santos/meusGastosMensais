@@ -52,14 +52,15 @@ final class Text
 
     /**
      * Whether a credit on a card statement is the person paying the invoice ("PAGAMENTO
-     * RECEBIDO", "Pgto debito conta") rather than a purchase given back.
+     * RECEBIDO", "Pgto debito conta") rather than a purchase given back ("PAG*" is a shop
+     * that charges through a payment processor).
      */
     public static function isInvoicePayment(string $description): bool
     {
         $text = self::normalize($description);
 
-        return preg_match('/\b(pagamento|pagto|pgto|pag)\b/', $text) === 1
-            && preg_match('/\b(estorno|cancelamento|devolucao|reembolso)\b/', $text) !== 1;
+        return preg_match('/\b(pagamentos?|pagto|pgto|pag(?!\s*\*)|deb(ito)? (automatico|aut)|fatura (paga|quitada))\b/', $text) === 1
+            && preg_match('/\b(estorno|est|cancelamento|devolucao|reembolso)\b/', $text) !== 1;
     }
 
     public static function description(?string $value): string

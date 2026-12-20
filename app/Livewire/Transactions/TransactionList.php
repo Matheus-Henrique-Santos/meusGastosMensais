@@ -247,15 +247,23 @@ class TransactionList extends Component
         /** @var object{income: int|string|null, expenses: int|string|null, pending: int|string|null} $row */
         $row = $this->filtered($user, $month)
             ->toBase()
-            // A credit on a card (its invoice being paid, a purchase given back) is not income.
-            ->selectRaw("coalesce(sum(case when type = 'income' and account_id not in (select id from accounts where user_id = ? and type = ?) then amount end), 0) as income", [$user->id, AccountType::CreditCard->value])
+            ->selectRaw("coalesce(sum(case when type = 'income' then amount end), 0) as income")
             ->selectRaw("coalesce(sum(case when type = 'expense' then amount end), 0) as expenses")
             ->selectRaw('count(case when paid = ? then 1 end) as pending', [false])
             ->first();
 
+        // A credit on a card is not income: its invoice being paid counts in neither total,
+        // a purchase given back lowers the expenses.
+        $credits = $this->filtered($user, $month)
+            ->where('type', TransactionType::Income)
+            ->whereIn('account_id', $user->accounts()->select('id')->where('type', AccountType::CreditCard))
+            ->get(['invoice_payment', 'amount']);
+        $refunds = $credits->reject(fn (Transaction $credit): bool => $credit->invoice_payment);
+        $cents = fn (Transaction $credit): int => $credit->amount->cents;
+
         return new MonthlySummary(
-            Money::fromCents((int) $row->income),
-            Money::fromCents((int) $row->expenses),
+            Money::fromCents((int) $row->income - (int) $credits->sum($cents)),
+            Money::fromCents((int) $row->expenses + (int) $refunds->sum($cents)),
             (int) $row->pending,
         );
     }

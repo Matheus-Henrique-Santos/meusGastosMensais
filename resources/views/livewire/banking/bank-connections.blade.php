@@ -79,4 +79,18 @@
         </div>
         <p class="mt-3 px-1 text-xs text-ink-500">Cada sincronização relê alguns dias antes da última para pegar lançamentos que o banco publica com atraso; o identificador do banco garante que nada entra duas vezes.</p>
     @endif
+
+    @if ($moveOffer !== null)
+        <x-modal title="Mover o que já tinha vindo?" close="keepImported">
+            <p class="text-sm text-ink-700">
+                {{ $moveOffer['count'] === 1 ? 'Um lançamento desta conta do banco está' : $moveOffer['count'].' lançamentos desta conta do banco estão' }}
+                em <strong>{{ $moveOffer['from'] }}</strong>. Se {{ $moveOffer['count'] === 1 ? 'ele é' : 'eles são' }} de <strong>{{ $moveOffer['to'] }}</strong>,
+                mova antes de sincronizar: assim nada fica nas duas contas. Categorias e edições vão junto.
+            </p>
+            <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <x-button variant="secondary" wire:click="keepImported">Deixar em {{ $moveOffer['from'] }}</x-button>
+                <x-button wire:click="moveImported" wire:loading.attr="disabled" wire:target="moveImported" autofocus>Mover para {{ $moveOffer['to'] }}</x-button>
+            </div>
+        </x-modal>
+    @endif
 </div>

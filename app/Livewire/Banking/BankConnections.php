@@ -6,15 +6,19 @@ use App\Banking\BankingManager;
 use App\Banking\BankSync;
 use App\Banking\ProviderUnavailable;
 use App\Enums\ConnectionStatus;
+use App\Finance\InvalidEntry;
+use App\Finance\Ledger;
 use App\Jobs\SyncBankConnection;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\BankAccountLink;
 use App\Models\BankConnection;
+use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -25,6 +29,15 @@ use Livewire\Component;
 class BankConnections extends Component
 {
     use ShowsFeedback;
+
+    /**
+     * Entries of a bank account that went to another account before, waiting for the person
+     * to say whether they should follow it.
+     *
+     * @var array{link: int, from: string, to: string, count: int}|null
+     */
+    #[Locked]
+    public ?array $moveOffer = null;
 
     public function connect(string $provider): void
     {
@@ -64,8 +77,9 @@ class BankConnections extends Component
         $this->say("{$banking->label($provider)} conectado. Escolha qual conta sua recebe cada conta do banco e sincronize.");
     }
 
-    public function link(int $linkId, string $accountId): void
+    public function link(int $linkId, string $accountId, BankSync $sync, Ledger $ledger): void
     {
+        $this->moveOffer = null;
         $link = BankAccountLink::query()->with(['connection', 'account'])->findOrFail($linkId);
         Gate::authorize('update', $link->connection);
 
@@ -102,12 +116,58 @@ class BankConnections extends Component
             $link->synced_through = null;
         }
 
-        $link->save();
+        // Waits for a sync that is writing to the account it fed until now.
+        DB::transaction(function () use ($link, $ledger): void {
+            $ledger->lockImports($link->connection->user_id);
+            $link->save();
+        });
+
+        $before = $sync->broughtElsewhere($link);
+
+        if ($before !== null) {
+            $this->moveOffer = ['link' => $link->id, 'from' => $before['account']->name, 'to' => $account->name, 'count' => $before['count']];
+        }
 
         $this->say("{$link->name} → {$account->name}. ".($synced && $link->synced_through === null
             ? 'A próxima sincronização traz os últimos '.BankSync::INITIAL_DAYS.' dias.'
-                .($previous !== null ? " O que já tinha vindo continua em {$previous->name}: se não for dela, exclua lá antes de sincronizar." : '')
+                .($before === null && $previous !== null ? " O que já tinha vindo continua em {$previous->name}: se não for dela, exclua lá antes de sincronizar." : '')
             : 'Os lançamentos chegam na próxima sincronização.'));
+    }
+
+    /** The entries that came before follow the bank account to the one it feeds now. */
+    public function moveImported(BankSync $sync, Ledger $ledger): void
+    {
+        $link = BankAccountLink::query()->with(['connection', 'account'])->findOrFail($this->moveOffer['link'] ?? 0);
+        Gate::authorize('update', $link->connection);
+
+        $from = $this->moveOffer['from'] ?? '';
+        $this->moveOffer = null;
+        $before = $sync->broughtElsewhere($link);
+
+        if ($before === null || $link->account === null) {
+            $this->complain("Nada foi movido: uma sincronização já trouxe os lançamentos para a conta nova. Exclua os repetidos em {$from}.");
+
+            return;
+        }
+
+        try {
+            $moved = $ledger->moveImported($before['account'], $link->account, $before['batches']);
+        } catch (InvalidEntry $e) {
+            $this->complain($e->getMessage());
+
+            return;
+        }
+
+        $left = Transaction::query()->where('account_id', $before['account']->id)->whereIn('import_batch_id', $before['batches'])->count();
+
+        $this->say(($moved === 1 ? '1 lançamento foi' : "{$moved} lançamentos foram")." de {$before['account']->name} para {$link->account->name}. ".($left === 0
+            ? 'A próxima sincronização não repete nenhum.'
+            : ($left === 1 ? '1 repetido continua' : "{$left} repetidos continuam")." em {$before['account']->name}: exclua de lá."));
+    }
+
+    public function keepImported(): void
+    {
+        $this->moveOffer = null;
     }
 
     public function sync(int $id): void

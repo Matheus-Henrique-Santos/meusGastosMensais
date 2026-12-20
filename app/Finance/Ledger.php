@@ -19,6 +19,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -104,7 +105,7 @@ class Ledger
      * skipping any whose import key the account already has. Returns how many were written.
      *
      * On a credit card, a payment read from the statement goes on the invoice it pays, not
-     * on the one open on its date.
+     * on the one open on its date (see settlePayments).
      *
      * A line that paid a card invoice ($paid) is written as a transfer to that card. The
      * other way round, a payment in the card's statement takes along the expense that an
@@ -166,10 +167,12 @@ class Ledger
 
             if (isset($paid[$key])) {
                 $toCards[] = [$row, $line, $this->account($user, $paid[$key]->cardId, 'toAccountId', null), $paid[$key]->invoiceId];
-            } elseif ($cycle !== null && $row['invoice_payment']) {
-                $payments[] = $row;
             } else {
                 $rows[] = $row;
+
+                if ($cycle !== null && $row['invoice_payment']) {
+                    $payments[$key] = $line;
+                }
             }
         }
 
@@ -179,13 +182,12 @@ class Ledger
             $written += Transaction::query()->insertOrIgnore($chunk);
         }
 
-        // After the purchases, which may be in the same file as what paid for them.
-        foreach (array_chunk($this->assignPayments($account, $payments), 500) as $chunk) {
-            $written += Transaction::query()->insertOrIgnore($chunk);
+        if ($cycle !== null && $written > 0) {
+            $this->settlePayments($account, array_map(strval(...), array_keys($payments)));
         }
 
-        foreach ($payments as $payment) {
-            $this->joinExpense($account, $lines[$payment['import_key']], $payment['import_key']);
+        foreach ($payments as $key => $line) {
+            $this->joinExpense($account, $line, (string) $key);
         }
 
         usort($toCards, fn (array $a, array $b): int => $a[0]['occurred_on'] <=> $b[0]['occurred_on']);
@@ -219,16 +221,7 @@ class Ledger
             return 0;
         }
 
-        $credit = CardPayments::near(Transaction::query(), $line)
-            ->where('account_id', $card->id)
-            ->where('type', TransactionType::Income)
-            ->where('invoice_payment', true)
-            ->where('paid', true)
-            ->where('amount', -$line->amount->cents)
-            ->orderBy('occurred_on')
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->first();
+        $credit = $this->cardCredit($card, $line->date, -$line->amount->cents);
 
         if ($credit !== null) {
             $this->becomeLeg($credit, $transferId);
@@ -252,6 +245,219 @@ class Ledger
         return 1;
     }
 
+    /** The payment of this amount, around this date, that came in the card's own statement. */
+    private function cardCredit(Account $card, CarbonImmutable $date, int $cents): ?Transaction
+    {
+        return CardPayments::near(Transaction::query(), $date)
+            ->where('account_id', $card->id)
+            ->where('type', TransactionType::Income)
+            ->where('invoice_payment', true)
+            ->where('paid', true)
+            ->where('amount', $cents)
+            ->orderBy('occurred_on')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first();
+    }
+
+    /**
+     * The person says that an expense of a bank account was a card invoice being paid, which
+     * the statement did not make clear: it becomes the transfer it would have been, joined
+     * with the payment in the card's statement when that is already here.
+     */
+    public function markAsCardPayment(User $user, Transaction $expense, int $cardId): Transaction
+    {
+        return DB::transaction(function () use ($user, $expense, $cardId): Transaction {
+            $this->lockImports($user->id);
+
+            $expense = Transaction::query()->where('user_id', $user->id)->lockForUpdate()->findOrFail($expense->id);
+
+            if (! self::canPayCard($expense)) {
+                throw InvalidEntry::notACardPayment();
+            }
+
+            $card = $this->account($user, $cardId, 'cardId', null);
+
+            if ($card->billingCycle() === null) {
+                throw InvalidEntry::notACard();
+            }
+
+            $date = CarbonImmutable::parse($expense->occurred_on);
+            $amount = $expense->amount->negate();
+            $credit = $this->cardCredit($card, $date, $amount->cents);
+            $transferId = (string) Str::uuid();
+            // The card already got it: what was only scheduled has happened.
+            $expense->paid = $expense->paid || $credit !== null;
+            $this->becomeLeg($expense, $transferId);
+
+            if ($credit !== null) {
+                $this->becomeLeg($credit, $transferId);
+
+                return $expense;
+            }
+
+            $entry = new Entry(
+                type: TransactionType::Transfer,
+                amount: $amount,
+                occurredOn: $date,
+                description: $expense->description,
+                accountId: $expense->account_id,
+                paid: $expense->paid,
+                toAccountId: $card->id,
+            );
+            $leg = new Transaction;
+            $leg->created_by = $expense->created_by;
+            $this->writeLeg($leg, $user, $card, $amount, $entry, $transferId, $this->invoiceOwing($card, $amount, $date) ?? $this->paymentInvoice($card, $entry, $leg));
+
+            return $expense;
+        });
+    }
+
+    /**
+     * Undoes it, also when the import was the one that decided: the money left the account as
+     * an expense, and the card keeps only the payment it already had, if any.
+     */
+    public function unmarkCardPayment(Transaction $transfer): Transaction
+    {
+        return DB::transaction(function () use ($transfer): Transaction {
+            $this->lockImports($transfer->user_id);
+
+            if ($this->cardPaidBy($transfer) === null) {
+                throw InvalidEntry::notACardPayment();
+            }
+
+            [$expense, $credit] = $this->legs($transfer);
+
+            if ($credit->import_key !== null || $credit->invoice_payment) {
+                $credit->forceFill(['type' => TransactionType::Income, 'transfer_id' => null, 'invoice_payment' => true])->save();
+            } else {
+                $credit->delete();
+            }
+
+            $expense->forceFill(['type' => TransactionType::Expense, 'transfer_id' => null])->save();
+
+            if ($expense->paid) {
+                $this->expensesRecorded($expense->user_id, [CarbonImmutable::parse($expense->occurred_on)]);
+            }
+
+            return $expense;
+        });
+    }
+
+    /** Whether an entry may turn out to be a card invoice being paid: a whole expense of a bank account. */
+    public static function canPayCard(Transaction $expense): bool
+    {
+        return $expense->type === TransactionType::Expense
+            && $expense->amount->isNegative()
+            && ! $expense->isInstallment()
+            && ! $expense->account->isCreditCard();
+    }
+
+    /** The card a transfer from a bank account pays; null for any other entry. */
+    public function cardPaidBy(Transaction $transfer): ?Account
+    {
+        if (! $transfer->isTransfer()) {
+            return null;
+        }
+
+        [$out, $in] = $this->legs($transfer);
+        $out->loadMissing('account');
+        $in->loadMissing('account');
+
+        return $in->account->isCreditCard() && ! $out->account->isCreditCard() ? $in->account : null;
+    }
+
+    /** The latest invoice closed by that date that owes exactly this amount. */
+    private function invoiceOwing(Account $card, Money $amount, CarbonImmutable $date): ?CreditCardInvoice
+    {
+        $found = null;
+
+        foreach (InvoiceSummary::forCard($card) as $summary) {
+            if ($summary->invoice->closing_on->lte($date) && $summary->remaining()->cents === $amount->cents) {
+                $found = $summary->invoice;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Takes what some imports brought from one bank account to another of the same person, with
+     * what was deleted from them, so the next sync does not bring it back. Stays behind what
+     * the other account already has and the transfers between the two. Returns how many moved.
+     *
+     * @param  list<int>  $batches
+     */
+    public function moveImported(Account $from, Account $to, array $batches): int
+    {
+        if ($from->user_id !== $to->user_id || $from->id === $to->id) {
+            throw InvalidEntry::unknownAccount('toAccountId');
+        }
+
+        if ($to->isArchived()) {
+            throw InvalidEntry::archivedAccount('toAccountId');
+        }
+
+        // On a card each entry belongs to an invoice, and a payment is not an income.
+        if ($from->isCreditCard() || $to->isCreditCard()) {
+            throw InvalidEntry::movesOnlyBankAccounts();
+        }
+
+        return DB::transaction(function () use ($from, $to, $batches): int {
+            $this->lockImports($from->user_id);
+
+            $ids = $this->movable($from, $to, $batches)->pluck('id');
+
+            foreach ($ids->chunk(500) as $chunk) {
+                Transaction::query()->whereKey($chunk->all())->update(['account_id' => $to->id]);
+            }
+
+            $dismissed = DB::table('dismissed_imports')->where('account_id', $from->id)->whereIn('import_batch_id', $batches)->get(['import_key', 'import_batch_id']);
+
+            foreach ($dismissed->chunk(500) as $chunk) {
+                DB::table('dismissed_imports')->insertOrIgnore($chunk->map(fn (object $row): array => ['account_id' => $to->id] + (array) $row)->values()->all());
+            }
+
+            // The history of imports follows, unless something of the batch stayed.
+            ImportBatch::query()->whereKey($batches)->where('account_id', $from->id)
+                ->whereDoesntHave('transactions', fn ($query) => $query->where('account_id', $from->id))
+                ->update(['account_id' => $to->id]);
+
+            return $ids->count();
+        });
+    }
+
+    /**
+     * How many entries moveImported() would move.
+     *
+     * @param  list<int>  $batches
+     */
+    public function countMovable(Account $from, Account $to, array $batches): int
+    {
+        return $this->movable($from, $to, $batches)->count();
+    }
+
+    /**
+     * @param  list<int>  $batches
+     * @return Builder<Transaction>
+     */
+    private function movable(Account $from, Account $to, array $batches): Builder
+    {
+        $there = fn (string $column): Builder => Transaction::query()->select($column)->where('account_id', $to->id)->whereNotNull($column);
+
+        return Transaction::query()
+            ->where('account_id', $from->id)
+            ->whereIn('import_batch_id', $batches)
+            ->whereNotIn('import_key', $there('import_key'))
+            ->where(fn (Builder $query) => $query->whereNull('transfer_id')->orWhereNotIn('transfer_id', $there('transfer_id')));
+    }
+
+    /** One import at a time per person: the bank account and the card may come in at once. */
+    public function lockImports(int $userId): void
+    {
+        User::query()->whereKey($userId)->lock('for no key update')->value('id');
+    }
+
     /**
      * The bank account was imported before the card: the payment is there as an expense. Now
      * that the card confirms it, both become one transfer. Nothing happens when it is not
@@ -265,7 +471,7 @@ class Ledger
             return;
         }
 
-        $expenses = CardPayments::near(Transaction::query(), $line)
+        $expenses = CardPayments::near(Transaction::query(), $line->date)
             ->where('user_id', $card->user_id)
             ->where('type', TransactionType::Expense)
             ->where('paid', true)
@@ -288,11 +494,14 @@ class Ledger
         $this->becomeLeg($credit, $transferId);
     }
 
-    /** An imported entry becomes one side of a transfer, on the invoice it already paid. */
+    /**
+     * An entry becomes one side of a transfer, on the invoice it already paid. A credit of the
+     * card stays marked as a payment, which tells it from a side written here (see unmarkCardPayment).
+     */
     private function becomeLeg(Transaction $transaction, string $transferId): void
     {
         $transaction->category()->dissociate();
-        $transaction->forceFill(['type' => TransactionType::Transfer, 'transfer_id' => $transferId, 'invoice_payment' => false])->save();
+        $transaction->forceFill(['type' => TransactionType::Transfer, 'transfer_id' => $transferId])->save();
     }
 
     /**
@@ -312,49 +521,100 @@ class Ledger
     }
 
     /**
-     * Points each imported payment at the oldest invoice closed by its date that still has
-     * something to pay, as paymentInvoice() does for payments typed in. One that finds
-     * none (the statement before it was never imported) stays on the invoice of its date.
+     * Points the payments read from statements at the invoices they paid: the one that owed
+     * exactly that much (the latest, when several did), else the oldest still owing, as
+     * paymentInvoice() does for payments typed in.
      *
-     * @param  list<array<string, mixed>>  $payments  rows ready to insert
-     * @return list<array<string, mixed>>
+     * Statements come in any order, and one is where the payment of the month before is. So
+     * every import also looks at the payments that found nothing to pay until now, the ones
+     * still on the invoice that was open on their date: the purchases may have just arrived.
+     * Without the exact amount, one of those only goes to the invoice right before, or it
+     * would pay an old month while the statement of its own is yet to come.
+     *
+     * @param  list<string>  $new  import keys of the payments that came in this import
      */
-    private function assignPayments(Account $card, array $payments): array
+    private function settlePayments(Account $card, array $new): void
     {
-        if ($payments === []) {
-            return [];
+        $waiting = Transaction::query()
+            ->where('account_id', $card->id)
+            ->where('amount', '>', 0)
+            ->where('paid', true)
+            // Typed in by someone, it is already where that person (or this ledger) put it.
+            ->whereNull('created_by')
+            ->where(fn ($query) => $query->where('invoice_payment', true)->orWhere('type', TransactionType::Transfer))
+            ->with('invoice')
+            ->orderBy('occurred_on')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (Transaction $payment): bool => $payment->invoice !== null && $payment->invoice->closing_on->gt($payment->occurred_on));
+
+        if ($waiting->isEmpty()) {
+            return;
         }
 
-        usort($payments, fn (array $a, array $b): int => $a['occurred_on'] <=> $b['occurred_on']);
-
-        $owing = [];
+        // What each invoice owes without counting the waiting payments, oldest first.
+        $closing = [];
+        $months = [];
+        $owed = [];
+        $carried = 0;
 
         foreach (InvoiceSummary::forCard($card) as $summary) {
-            $owing[] = [$summary->invoice->id, $summary->invoice->closing_on->toDateString(), $summary->remaining()->cents];
+            $id = $summary->invoice->id;
+            $aside = (int) $waiting->where('invoice_id', $id)->sum(fn (Transaction $payment): int => $payment->amount->cents);
+            $balance = $summary->total->cents - $summary->paid->cents + $aside - $carried;
+            $carried = max(0, -$balance);
+            $owed[$id] = max(0, $balance);
+            $closing[$id] = $summary->invoice->closing_on;
+            $months[$summary->invoice->reference_month->format('Y-m')] = $id;
         }
 
-        foreach ($payments as $i => $payment) {
-            $left = (int) $payment['amount'];
-            $paying = false;
+        $owing = function (Transaction $payment) use (&$owed, $closing): array {
+            return array_filter(
+                $owed,
+                fn (int $cents, int $id): bool => $cents > 0 && $closing[$id]->lte($payment->occurred_on),
+                ARRAY_FILTER_USE_BOTH,
+            );
+        };
 
-            foreach ($owing as $n => [$invoice, $closing, $remaining]) {
-                if (! $paying && ($remaining === 0 || $closing > $payment['occurred_on'])) {
-                    continue;
-                }
+        $rest = [];
 
-                if (! $paying) {
-                    $payments[$i]['invoice_id'] = $invoice;
-                    $paying = true;
-                }
+        foreach ($waiting as $payment) {
+            $exact = array_keys($owing($payment), $payment->amount->cents, true);
 
-                // Paying more than it owed is credit for the next ones.
-                $used = min($left, $remaining);
-                $owing[$n][2] -= $used;
+            if ($exact === []) {
+                $rest[] = $payment;
+
+                continue;
+            }
+
+            $invoice = $exact[array_key_last($exact)];
+            $owed[$invoice] = 0;
+            $payment->forceFill(['invoice_id' => $invoice])->save();
+        }
+
+        foreach ($rest as $payment) {
+            $own = (int) $payment->invoice_id;
+            $candidates = $owing($payment);
+
+            if (! in_array($payment->import_key, $new, true)) {
+                $before = $months[CarbonImmutable::parse((string) array_search($own, $months, true).'-01')->subMonth()->format('Y-m')] ?? null;
+                $candidates = array_intersect_key($candidates, [(int) $before => true]);
+            }
+
+            $invoice = array_key_first($candidates) ?? $own;
+            $left = $payment->amount->cents;
+            $reached = false;
+
+            // Paying more than it owed is credit for the next ones.
+            foreach ($owed as $id => $cents) {
+                $reached = $reached || $id === $invoice;
+                $used = $reached ? min($left, $cents) : 0;
+                $owed[$id] -= $used;
                 $left -= $used;
             }
-        }
 
-        return $payments;
+            $payment->forceFill(['invoice_id' => $invoice])->save();
+        }
     }
 
     /**
@@ -627,8 +887,8 @@ class Ledger
                 : Transaction::query()->whereKey($transaction->id);
 
             // Deleted is deleted: the next sync or statement would bring an imported entry back.
-            foreach ($entries()->whereNotNull('import_key')->get(['account_id', 'import_key']) as $imported) {
-                DB::table('dismissed_imports')->insertOrIgnore($imported->only('account_id', 'import_key'));
+            foreach ($entries()->whereNotNull('import_key')->get(['account_id', 'import_key', 'import_batch_id']) as $imported) {
+                DB::table('dismissed_imports')->insertOrIgnore($imported->only('account_id', 'import_key', 'import_batch_id'));
             }
 
             $entries()->delete();
@@ -762,6 +1022,11 @@ class Ledger
             if (! $leg->exists) {
                 $leg->created_by = $actor->id;
             }
+        }
+
+        // The person chose the invoice of an imported payment: the next import leaves it there.
+        if ($in->exists && $entry->invoiceId !== null && $entry->invoiceId !== $in->invoice_id) {
+            $in->created_by ??= $actor->id;
         }
 
         $this->writeLeg($out, $user, $from, $entry->amount->negate(), $entry, $transferId);

@@ -18,6 +18,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -165,7 +166,10 @@ it('reads the whole first period again for another account', function () {
 
     Livewire::actingAs($this->user)->test(BankConnections::class)
         ->call('link', $this->link->id, (string) $right->id)
-        ->assertSet('notice', 'Checking → Conta certa. A próxima sincronização traz os últimos 90 dias. O que já tinha vindo continua em Corrente: se não for dela, exclua lá antes de sincronizar.')
+        ->assertSet('notice', 'Checking → Conta certa. A próxima sincronização traz os últimos 90 dias.')
+        ->assertSee('Mover o que já tinha vindo?')
+        ->call('keepImported')
+        ->assertDontSee('Mover o que já tinha vindo?')
         // Choosing the same account again changes nothing.
         ->call('link', $this->link->id, (string) $right->id)
         ->assertSet('problem', null);
@@ -174,6 +178,98 @@ it('reads the whole first period again for another account', function () {
 
     expect(Transaction::query()->where('account_id', $right->id)->count())->toBe($count)
         ->and(Transaction::query()->where('account_id', $this->account->id)->count())->toBe($count);
+});
+
+it('moves what had come to another account, deletions and categories included', function () {
+    $this->sync->sync($this->connection);
+    $count = Transaction::query()->count();
+    $food = Category::factory()->for($this->user)->create(['kind' => CategoryKind::Expense]);
+    [$deleted, $categorised] = Transaction::query()->where('type', 'expense')->orderByDesc('occurred_on')->limit(2)->get()->all();
+    $categorised->category()->associate($food)->save();
+    $typed = Transaction::factory()->for($this->user)->for($this->account)->create();
+    $right = Account::factory()->for($this->user)->create(['name' => 'Conta certa']);
+
+    Livewire::actingAs($this->user)->test(TransactionList::class)->call('delete', $deleted->id);
+    Livewire::test(BankConnections::class)
+        ->call('link', $this->link->id, (string) $right->id)
+        ->assertSet('moveOffer.count', $count - 1)
+        ->call('moveImported')
+        ->assertSet('moveOffer', null)
+        ->assertSet('notice', ($count - 1).' lançamentos foram de Corrente para Conta certa. A próxima sincronização não repete nenhum.')
+        ->call('moveImported')
+        ->assertNotFound();
+
+    expect($this->sync->sync($this->connection->fresh()))->toBe(0)
+        ->and(Transaction::query()->where('account_id', $right->id)->count())->toBe($count - 1)
+        ->and(Transaction::query()->where('account_id', $this->account->id)->sole()->id)->toBe($typed->id)
+        ->and($categorised->fresh()->only('account_id', 'category_id'))->toBe(['account_id' => $right->id, 'category_id' => $food->id])
+        ->and(ImportBatch::query()->pluck('account_id')->unique()->all())->toBe([$right->id]);
+});
+
+it('offers the move after the link was removed first, and leaves behind what already arrived', function () {
+    $this->sync->sync($this->connection);
+    $count = Transaction::query()->count();
+    $right = Account::factory()->for($this->user)->create(['name' => 'Conta certa']);
+
+    $screen = Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->call('link', $this->link->id, '')
+        ->assertSet('moveOffer', null)
+        ->call('link', $this->link->id, (string) $right->id)
+        ->assertSet('moveOffer.count', $count);
+
+    // Synced before answering: everything is on both sides, nothing is left to move.
+    $this->sync->sync($this->connection->fresh());
+    $screen->call('moveImported')->assertSet('problem', 'Nada foi movido: uma sincronização já trouxe os lançamentos para a conta nova. Exclua os repetidos em Corrente.');
+
+    expect(Transaction::query()->where('account_id', $this->account->id)->count())->toBe($count);
+});
+
+it('says what stayed on both accounts when only part could move', function () {
+    $this->sync->sync($this->connection);
+    $count = Transaction::query()->count();
+    $right = Account::factory()->for($this->user)->create(['name' => 'Conta certa']);
+    $screen = Livewire::actingAs($this->user)->test(BankConnections::class)->call('link', $this->link->id, (string) $right->id);
+
+    // One of them got to the new account first.
+    $copied = Transaction::query()->orderBy('id')->firstOrFail();
+    $copy = $copied->replicate();
+    $copy->account_id = $right->id;
+    $copy->import_batch_id = null;
+    $copy->save();
+
+    $screen->call('moveImported')->assertSet('notice', ($count - 1).' lançamentos foram de Corrente para Conta certa. 1 repetido continua em Corrente: exclua de lá.');
+});
+
+it('writes nothing to the old account when the link changed while the bank was answering', function () {
+    $right = Account::factory()->for($this->user)->create();
+    $moved = false;
+
+    // The first thing the import of this account does is wait for the person's lock.
+    DB::listen(function ($query) use ($right, &$moved): void {
+        if (! $moved && str_contains($query->sql, 'for no key update')) {
+            $moved = true;
+            BankAccountLink::query()->whereKey($this->link->id)->update(['account_id' => $right->id, 'synced_through' => null]);
+        }
+    });
+
+    expect($this->sync->sync($this->connection))->toBe(0)
+        ->and($moved)->toBeTrue()
+        ->and(Transaction::query()->count())->toBe(0);
+});
+
+it('never offers to move to or from a card, nor what another connection feeds', function () {
+    $this->sync->sync($this->connection);
+    $card = Account::factory()->for($this->user)->creditCard()->create();
+    $other = Account::factory()->for($this->user)->create();
+    $second = linkFor(BankConnection::factory()->for($this->user)->create(), 'checking');
+
+    Livewire::actingAs($this->user)->test(BankConnections::class)
+        // The same bank of someone else in the family: the first account is still fed by its own.
+        ->call('link', $second->id, (string) $other->id)
+        ->assertSet('moveOffer', null)
+        ->call('link', $this->link->id, (string) $card->id)
+        ->assertSet('moveOffer', null)
+        ->assertSee('exclua lá antes de sincronizar');
 });
 
 it('keeps the full re-read of an account linked while a sync was running', function () {

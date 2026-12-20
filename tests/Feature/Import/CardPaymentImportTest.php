@@ -3,6 +3,7 @@
 use App\Enums\TransactionType;
 use App\Finance\Dashboard\DashboardReport;
 use App\Finance\Entry;
+use App\Finance\InvalidEntry;
 use App\Finance\InvoiceStatus;
 use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
@@ -172,6 +173,197 @@ it('does not take a bill for part of the invoice because a word of it is in the 
     ['Cartão Itaú', 'DEB AUT ITAU PREVIDENCIA'],
     ['Cartão Itaú Black', 'PAGTO CARTAO ITAU'],
 ]);
+
+/** Month of the invoice each payment of the card is on, by amount in cents. */
+function paymentsByInvoice(Account $card): array
+{
+    return Transaction::query()->where('account_id', $card->id)->where('amount', '>', 0)->with('invoice')->orderBy('amount')->get()
+        ->mapWithKeys(fn (Transaction $payment) => [$payment->amount->cents => $payment->invoice?->reference_month->format('Y-m')])->all();
+}
+
+function statusOn(Account $card, string $month): InvoiceStatus
+{
+    return collect(InvoiceSummary::forCard($card))
+        ->sole(fn (InvoiceSummary $summary) => $summary->invoice->reference_month->format('Y-m') === $month)
+        ->status();
+}
+
+it('puts each payment of the card statements on its invoice, whatever comes first', function (array $order) {
+    $card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10)->create(['name' => 'Cartão Azul']);
+    // Each statement has the purchases of its month and the payment of the one before.
+    $files = [
+        'nov' => [['2026-10-20', '-400,00', 'Loja'], ['2026-10-10', '300,00', 'PAGAMENTO RECEBIDO']],
+        'dez' => [['2026-11-20', '-500,00', 'Loja'], ['2026-11-10', '400,00', 'PAGAMENTO RECEBIDO']],
+        'jan' => [['2026-12-05', '-50,00', 'Loja'], ['2026-12-10', '500,00', 'PAGAMENTO RECEBIDO']],
+    ];
+
+    foreach ($order as $month) {
+        importLines($card, $files[$month]);
+    }
+
+    // The one of R$ 300,00 paid an invoice from before the first statement.
+    expect(paymentsByInvoice($card))->toBe([30000 => '2026-11', 40000 => '2026-11', 50000 => '2026-12'])
+        ->and(statusOn($card, '2026-11'))->toBe(InvoiceStatus::Paid)
+        ->and(statusOn($card, '2026-12'))->toBe(InvoiceStatus::Paid);
+})->with([
+    'oldest first' => [['nov', 'dez', 'jan']],
+    'newest first' => [['jan', 'dez', 'nov']],
+    'the one in the middle last' => [['jan', 'nov', 'dez']],
+    'the one in the middle first' => [['dez', 'jan', 'nov']],
+]);
+
+it('prefers the invoice of the exact amount to an older one still owing', function () {
+    chargeCard($this->card, '400,00', '2026-10-20');
+
+    importLines($this->card, [['2026-12-10', '1500,00', 'PAGAMENTO RECEBIDO']]);
+
+    expect(paymentsByInvoice($this->card))->toBe([150000 => '2026-12'])
+        ->and(statusOn($this->card, '2026-11'))->toBe(InvoiceStatus::Overdue)
+        ->and(statusOn($this->card, '2026-12'))->toBe(InvoiceStatus::Paid);
+});
+
+it('takes part of an invoice to the month before when its purchases arrive later', function () {
+    $card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10)->create(['name' => 'Cartão Azul']);
+    importLines($card, [['2026-11-10', '450,00', 'PAGAMENTO RECEBIDO'], ['2026-11-20', '-80,00', 'Loja']]);
+    importLines($card, [['2026-10-20', '-500,00', 'Loja']]);
+
+    $november = InvoiceSummary::forCard($card)[0];
+
+    expect(paymentsByInvoice($card))->toBe([45000 => '2026-11'])
+        ->and($november->remaining()->cents)->toBe(5000);
+});
+
+it('does not touch a payment typed in by the person when a statement arrives', function () {
+    $ahead = app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Transfer,
+        amount: Money::parse('400,00'),
+        occurredOn: CarbonImmutable::parse('2026-11-10'),
+        description: 'Adiantei',
+        accountId: $this->checking->id,
+        toAccountId: $this->card->id,
+    ));
+
+    importLines($this->card, [['2026-10-20', '-400,00', 'Loja']]);
+
+    expect(Transaction::query()->where('transfer_id', $ahead->transfer_id)->where('account_id', $this->card->id)->sole()->invoice->reference_month->format('Y-m'))->toBe('2026-12');
+});
+
+it('lets the person say that an expense paid the card, and take it back', function () {
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PIX BANCO ROXO']]);
+    $expense = Transaction::query()->where('account_id', $this->checking->id)->sole();
+    expect($expense->type)->toBe(TransactionType::Expense);
+
+    $list = Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->call('edit', $expense->id)
+        ->assertSee('Pagou a fatura de um cartão?')
+        ->call('markAsCardPayment')
+        ->assertHasErrors('paidCardId')
+        ->set('paidCardId', (string) $this->card->id)
+        ->call('markAsCardPayment')
+        ->assertHasNoErrors()
+        ->assertSet('showModal', false)
+        ->assertSet('notice', 'PIX BANCO ROXO agora é pagamento de fatura e não conta mais como despesa.');
+
+    expectOneTransfer($this->checking, $this->card, 150000);
+    expect(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Paid]);
+
+    // Neither statement writes it again.
+    expect(importLines($this->checking, [['2026-12-10', '-1500,00', 'PIX BANCO ROXO']]))->toBe(0)
+        ->and(importLines($this->card, [['2026-12-11', '1500,00', 'PAGAMENTO RECEBIDO']]))->toBe(0);
+
+    $list->call('edit', $expense->id)
+        ->assertSee('Conta como pagamento da fatura de')
+        ->call('unmarkCardPayment')
+        ->assertSet('notice', 'PIX BANCO ROXO voltou a ser uma despesa. Escolha a categoria dela em Editar.');
+
+    // The card confirmed the payment meanwhile: it keeps its own side.
+    $credit = Transaction::query()->where('account_id', $this->card->id)->where('amount', '>', 0)->sole();
+    expect($expense->fresh()->only('type', 'transfer_id'))->toBe(['type' => TransactionType::Expense, 'transfer_id' => null])
+        ->and([$credit->type, $credit->transfer_id, $credit->invoice_payment])->toBe([TransactionType::Income, null, true])
+        ->and(app(DashboardReport::class)->for($this->user)->expenses->cents)->toBe(150000);
+});
+
+it('joins an expense marked by hand with the payment already in the statement of the card', function () {
+    importLines($this->card, [['2026-12-11', '1500,00', 'PAGAMENTO RECEBIDO']]);
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PIX BANCO ROXO']]);
+
+    app(Ledger::class)->markAsCardPayment($this->user, Transaction::query()->where('account_id', $this->checking->id)->sole(), $this->card->id);
+
+    expectOneTransfer($this->checking, $this->card, 150000);
+    expect(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Paid]);
+});
+
+it('gives back a credit the person had typed on the card, and confirms what was only scheduled', function () {
+    $type = fn (Account $account, TransactionType $type, string $description, bool $paid) => app(Ledger::class)->save($this->user, new Entry(
+        type: $type,
+        amount: Money::parse('1.500,00'),
+        occurredOn: CarbonImmutable::parse('2026-12-10'),
+        description: $description,
+        accountId: $account->id,
+        paid: $paid,
+    ));
+    $credit = $type($this->card, TransactionType::Income, 'Pagamento recebido', true);
+    $expense = $type($this->checking, TransactionType::Expense, 'Pagar o cartão', false);
+    $ledger = app(Ledger::class);
+
+    $ledger->markAsCardPayment($this->user, $expense, $this->card->id);
+
+    expectOneTransfer($this->checking, $this->card, 150000);
+    expect($expense->fresh()->paid)->toBeTrue();
+
+    $ledger->unmarkCardPayment($expense->fresh());
+
+    expect($credit->fresh()->only('type', 'transfer_id', 'invoice_payment'))->toBe(['type' => TransactionType::Income, 'transfer_id' => null, 'invoice_payment' => true]);
+});
+
+it('leaves an imported payment on the invoice the person chose for it', function () {
+    importLines($this->card, [['2026-12-10', '1500,00', 'PAGAMENTO RECEBIDO'], ['2026-12-05', '-50,00', 'Loja']]);
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO']]);
+    $leg = Transaction::query()->where('account_id', $this->checking->id)->sole();
+    $january = collect(InvoiceSummary::forCard($this->card))->last()->invoice;
+
+    app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Transfer,
+        amount: Money::parse('1.500,00'),
+        occurredOn: CarbonImmutable::parse('2026-12-10'),
+        description: 'PAGTO FATURA CARTAO',
+        accountId: $this->checking->id,
+        toAccountId: $this->card->id,
+        invoiceId: $january->id,
+    ), $leg);
+    importLines($this->card, [['2026-12-06', '-10,00', 'Padaria']]);
+
+    expect(paymentsByInvoice($this->card))->toBe([150000 => '2027-01']);
+});
+
+it('takes back what the import took for a payment, leaving nothing on the card', function () {
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO']]);
+    $ledger = app(Ledger::class);
+
+    $expense = $ledger->unmarkCardPayment(Transaction::query()->where('account_id', $this->checking->id)->sole());
+
+    expect($expense->fresh()->type)->toBe(TransactionType::Expense)
+        ->and(Transaction::query()->where('account_id', $this->card->id)->where('amount', '>', 0)->exists())->toBeFalse()
+        ->and(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Overdue])
+        ->and(fn () => $ledger->unmarkCardPayment($expense->fresh()))->toThrow(InvalidEntry::class);
+});
+
+it('only marks a whole expense of a bank account, on a card of the same person', function () {
+    $ledger = app(Ledger::class);
+    $purchase = Transaction::query()->where('account_id', $this->card->id)->sole();
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PIX BANCO ROXO'], ['2026-12-11', '10,00', 'Rendimento']]);
+    $expense = Transaction::query()->where('amount', -150000)->where('account_id', $this->checking->id)->sole();
+    $income = Transaction::query()->where('amount', 1000)->sole();
+    $stranger = Account::factory()->creditCard()->create();
+
+    expect(fn () => $ledger->markAsCardPayment($this->user, $purchase, $this->card->id))->toThrow(InvalidEntry::class)
+        ->and(fn () => $ledger->markAsCardPayment($this->user, $income, $this->card->id))->toThrow(InvalidEntry::class)
+        ->and(fn () => $ledger->markAsCardPayment($this->user, $expense, $this->checking->id))->toThrow(InvalidEntry::class)
+        ->and(fn () => $ledger->markAsCardPayment($this->user, $expense, $stranger->id))->toThrow(InvalidEntry::class);
+
+    Livewire::actingAs(User::factory()->create())->test(TransactionList::class)->call('edit', $expense->id)->assertNotFound();
+    expect($expense->fresh()->type)->toBe(TransactionType::Expense);
+});
 
 it('keeps as an expense what no card confirms', function (string $date, string $amount, string $description) {
     importLines($this->checking, [[$date, $amount, $description]]);

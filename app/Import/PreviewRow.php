@@ -9,5 +9,7 @@ final readonly class PreviewRow
         public string $key,
         public bool $duplicate,
         public ?int $categoryId = null,
+        /** Skipped because the person deleted this entry after an earlier import. */
+        public bool $dismissed = false,
     ) {}
 }

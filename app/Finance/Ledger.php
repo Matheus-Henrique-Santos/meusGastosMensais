@@ -399,6 +399,14 @@ class Ledger
         }
 
         DB::transaction(function () use ($transaction): void {
+            // Deleted is deleted: the next sync or statement would bring an imported entry back.
+            if ($transaction->import_key !== null) {
+                DB::table('dismissed_imports')->insertOrIgnore([
+                    'account_id' => $transaction->account_id,
+                    'import_key' => $transaction->import_key,
+                ]);
+            }
+
             $transaction->transfer_id !== null
                 ? Transaction::query()->where('transfer_id', $transaction->transfer_id)->delete()
                 : $transaction->delete();

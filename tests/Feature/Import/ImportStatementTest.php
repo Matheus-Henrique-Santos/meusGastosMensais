@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Imports\ImportStatement;
+use App\Livewire\Transactions\TransactionList;
 use App\Models\Account;
 use App\Models\Transaction;
 use App\Models\User;
@@ -63,9 +64,40 @@ it('marks lines already imported and does not write them again', function () {
         ->assertDontSee('0 lançamentos novos')
         ->assertSee('Já importado')
         ->call('confirm')
-        ->assertSet('notice', 'Nada novo: todos os lançamentos deste arquivo já estavam na conta.');
+        ->assertSet('notice', 'Nada novo: os lançamentos deste arquivo já estavam na conta ou foram excluídos por você.');
 
     expect(Transaction::query()->count())->toBe(3);
+});
+
+it('does not bring back a line the person deleted, and says so in the preview', function () {
+    $import = fn () => Livewire::actingAs($this->user)->test(ImportStatement::class)
+        ->set('accountId', (string) $this->account->id)
+        ->set('file', statementUpload('extrato-sgml.ofx'))
+        ->call('analyze');
+
+    $import()->assertDontSee('Excluído por você')->call('confirm');
+
+    $deleted = Transaction::query()->orderBy('id')->firstOrFail();
+    Livewire::test(TransactionList::class)->call('delete', $deleted->id)->assertHasNoErrors();
+
+    $import()
+        ->assertSee('Excluído por você')
+        ->assertSee('Já importado')
+        ->assertSee('O que você excluiu antes não volta com o arquivo.')
+        ->call('confirm');
+
+    expect(Transaction::query()->count())->toBe(2)
+        ->and(Transaction::query()->where('import_key', $deleted->import_key)->exists())->toBeFalse();
+
+    // Another account importing the same file is not affected.
+    $other = Account::factory()->for($this->user)->create();
+    Livewire::test(ImportStatement::class)
+        ->set('accountId', (string) $other->id)
+        ->set('file', statementUpload('extrato-sgml.ofx'))
+        ->call('analyze')
+        ->call('confirm');
+
+    expect(Transaction::query()->where('account_id', $other->id)->count())->toBe(3);
 });
 
 it('maps CSV columns, guessing them from the header', function () {

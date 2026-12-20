@@ -284,8 +284,10 @@ class Ledger
 
             $date = CarbonImmutable::parse($expense->occurred_on);
             $amount = $expense->amount->negate();
-            $credit = $expense->paid ? $this->cardCredit($card, $date, $amount->cents) : null;
+            $credit = $this->cardCredit($card, $date, $amount->cents);
             $transferId = (string) Str::uuid();
+            // The card already got it: what was only scheduled has happened.
+            $expense->paid = $expense->paid || $credit !== null;
             $this->becomeLeg($expense, $transferId);
 
             if ($credit !== null) {
@@ -313,7 +315,7 @@ class Ledger
 
     /**
      * Undoes it, also when the import was the one that decided: the money left the account as
-     * an expense, and the card keeps only what came in its own statement.
+     * an expense, and the card keeps only the payment it already had, if any.
      */
     public function unmarkCardPayment(Transaction $transfer): Transaction
     {
@@ -326,7 +328,7 @@ class Ledger
 
             [$expense, $credit] = $this->legs($transfer);
 
-            if ($credit->import_key !== null) {
+            if ($credit->import_key !== null || $credit->invoice_payment) {
                 $credit->forceFill(['type' => TransactionType::Income, 'transfer_id' => null, 'invoice_payment' => true])->save();
             } else {
                 $credit->delete();
@@ -492,11 +494,14 @@ class Ledger
         $this->becomeLeg($credit, $transferId);
     }
 
-    /** An imported entry becomes one side of a transfer, on the invoice it already paid. */
+    /**
+     * An entry becomes one side of a transfer, on the invoice it already paid. A credit of the
+     * card stays marked as a payment, which tells it from a side written here (see unmarkCardPayment).
+     */
     private function becomeLeg(Transaction $transaction, string $transferId): void
     {
         $transaction->category()->dissociate();
-        $transaction->forceFill(['type' => TransactionType::Transfer, 'transfer_id' => $transferId, 'invoice_payment' => false])->save();
+        $transaction->forceFill(['type' => TransactionType::Transfer, 'transfer_id' => $transferId])->save();
     }
 
     /**
@@ -1017,6 +1022,11 @@ class Ledger
             if (! $leg->exists) {
                 $leg->created_by = $actor->id;
             }
+        }
+
+        // The person chose the invoice of an imported payment: the next import leaves it there.
+        if ($in->exists && $entry->invoiceId !== null && $entry->invoiceId !== $in->invoice_id) {
+            $in->created_by ??= $actor->id;
         }
 
         $this->writeLeg($out, $user, $from, $entry->amount->negate(), $entry, $transferId);

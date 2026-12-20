@@ -293,6 +293,49 @@ it('joins an expense marked by hand with the payment already in the statement of
     expect(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Paid]);
 });
 
+it('gives back a credit the person had typed on the card, and confirms what was only scheduled', function () {
+    $type = fn (Account $account, TransactionType $type, string $description, bool $paid) => app(Ledger::class)->save($this->user, new Entry(
+        type: $type,
+        amount: Money::parse('1.500,00'),
+        occurredOn: CarbonImmutable::parse('2026-12-10'),
+        description: $description,
+        accountId: $account->id,
+        paid: $paid,
+    ));
+    $credit = $type($this->card, TransactionType::Income, 'Pagamento recebido', true);
+    $expense = $type($this->checking, TransactionType::Expense, 'Pagar o cartão', false);
+    $ledger = app(Ledger::class);
+
+    $ledger->markAsCardPayment($this->user, $expense, $this->card->id);
+
+    expectOneTransfer($this->checking, $this->card, 150000);
+    expect($expense->fresh()->paid)->toBeTrue();
+
+    $ledger->unmarkCardPayment($expense->fresh());
+
+    expect($credit->fresh()->only('type', 'transfer_id', 'invoice_payment'))->toBe(['type' => TransactionType::Income, 'transfer_id' => null, 'invoice_payment' => true]);
+});
+
+it('leaves an imported payment on the invoice the person chose for it', function () {
+    importLines($this->card, [['2026-12-10', '1500,00', 'PAGAMENTO RECEBIDO'], ['2026-12-05', '-50,00', 'Loja']]);
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO']]);
+    $leg = Transaction::query()->where('account_id', $this->checking->id)->sole();
+    $january = collect(InvoiceSummary::forCard($this->card))->last()->invoice;
+
+    app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Transfer,
+        amount: Money::parse('1.500,00'),
+        occurredOn: CarbonImmutable::parse('2026-12-10'),
+        description: 'PAGTO FATURA CARTAO',
+        accountId: $this->checking->id,
+        toAccountId: $this->card->id,
+        invoiceId: $january->id,
+    ), $leg);
+    importLines($this->card, [['2026-12-06', '-10,00', 'Padaria']]);
+
+    expect(paymentsByInvoice($this->card))->toBe([150000 => '2027-01']);
+});
+
 it('takes back what the import took for a payment, leaving nothing on the card', function () {
     importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO']]);
     $ledger = app(Ledger::class);

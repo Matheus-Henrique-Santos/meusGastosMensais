@@ -18,6 +18,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -218,9 +219,42 @@ it('offers the move after the link was removed first, and leaves behind what alr
 
     // Synced before answering: everything is on both sides, nothing is left to move.
     $this->sync->sync($this->connection->fresh());
-    $screen->call('moveImported')->assertSet('problem', 'Não há mais lançamentos para mover.');
+    $screen->call('moveImported')->assertSet('problem', 'Nada foi movido: uma sincronização já trouxe os lançamentos para a conta nova. Exclua os repetidos em Corrente.');
 
     expect(Transaction::query()->where('account_id', $this->account->id)->count())->toBe($count);
+});
+
+it('says what stayed on both accounts when only part could move', function () {
+    $this->sync->sync($this->connection);
+    $count = Transaction::query()->count();
+    $right = Account::factory()->for($this->user)->create(['name' => 'Conta certa']);
+    $screen = Livewire::actingAs($this->user)->test(BankConnections::class)->call('link', $this->link->id, (string) $right->id);
+
+    // One of them got to the new account first.
+    $copied = Transaction::query()->orderBy('id')->firstOrFail();
+    $copy = $copied->replicate();
+    $copy->account_id = $right->id;
+    $copy->import_batch_id = null;
+    $copy->save();
+
+    $screen->call('moveImported')->assertSet('notice', ($count - 1).' lançamentos foram de Corrente para Conta certa. 1 repetido continua em Corrente: exclua de lá.');
+});
+
+it('writes nothing to the old account when the link changed while the bank was answering', function () {
+    $right = Account::factory()->for($this->user)->create();
+    $moved = false;
+
+    // The first thing the import of this account does is wait for the person's lock.
+    DB::listen(function ($query) use ($right, &$moved): void {
+        if (! $moved && str_contains($query->sql, 'for no key update')) {
+            $moved = true;
+            BankAccountLink::query()->whereKey($this->link->id)->update(['account_id' => $right->id, 'synced_through' => null]);
+        }
+    });
+
+    expect($this->sync->sync($this->connection))->toBe(0)
+        ->and($moved)->toBeTrue()
+        ->and(Transaction::query()->count())->toBe(0);
 });
 
 it('never offers to move to or from a card, nor what another connection feeds', function () {

@@ -16,7 +16,8 @@ use Illuminate\Support\Collection;
 /**
  * Everything the overview shows, in a fixed number of aggregate queries whatever the
  * number of entries. Income and expenses are paid entries only, and transfers
- * (including card payments) count in neither. The balance is that of the accounts
+ * (including card payments) count in neither. Credits on a card (its invoice being paid,
+ * a purchase given back) are not income either. The balance is that of the accounts
  * where money actually is: card debt and archived accounts stay out.
  */
 final class DashboardReport
@@ -70,11 +71,13 @@ final class DashboardReport
     private function cashFlow(User $user, CarbonImmutable $month): array
     {
         $first = $month->subMonths(self::MONTHS - 1);
+        $cards = Account::query()->select('id')->where('user_id', $user->id)->where('type', AccountType::CreditCard->value);
 
         $rows = Transaction::query()
             ->where('user_id', $user->id)
             ->where('paid', true)
             ->whereIn('type', [TransactionType::Income->value, TransactionType::Expense->value])
+            ->where(fn ($query) => $query->where('type', TransactionType::Expense->value)->orWhereNotIn('account_id', $cards))
             ->whereBetween('occurred_on', [$first->toDateString(), $month->endOfMonth()->toDateString()])
             ->groupBy('occurred_on', 'type')
             ->selectRaw('occurred_on, type, sum(amount) as total')

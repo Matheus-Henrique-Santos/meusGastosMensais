@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Transactions;
 
+use App\Enums\AccountType;
 use App\Enums\TransactionType;
 use App\Finance\AccountBalances;
 use App\Finance\InvalidEntry;
@@ -246,7 +247,8 @@ class TransactionList extends Component
         /** @var object{income: int|string|null, expenses: int|string|null, pending: int|string|null} $row */
         $row = $this->filtered($user, $month)
             ->toBase()
-            ->selectRaw("coalesce(sum(case when type = 'income' then amount end), 0) as income")
+            // A credit on a card (its invoice being paid, a purchase given back) is not income.
+            ->selectRaw("coalesce(sum(case when type = 'income' and account_id not in (select id from accounts where user_id = ? and type = ?) then amount end), 0) as income", [$user->id, AccountType::CreditCard->value])
             ->selectRaw("coalesce(sum(case when type = 'expense' then amount end), 0) as expenses")
             ->selectRaw('count(case when paid = ? then 1 end) as pending', [false])
             ->first();

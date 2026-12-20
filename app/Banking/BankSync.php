@@ -2,12 +2,16 @@
 
 namespace App\Banking;
 
+use App\Enums\AccountType;
 use App\Enums\ConnectionStatus;
 use App\Finance\InvalidEntry;
+use App\Finance\Ledger;
 use App\Import\StatementImporter;
 use App\Import\StatementLine;
+use App\Models\Account;
 use App\Models\BankAccountLink;
 use App\Models\BankConnection;
+use App\Models\ImportBatch;
 use Carbon\CarbonImmutable;
 
 /**
@@ -25,6 +29,7 @@ class BankSync
     public function __construct(
         private readonly BankingManager $banking,
         private readonly StatementImporter $importer,
+        private readonly Ledger $ledger,
     ) {}
 
     /**
@@ -84,6 +89,50 @@ class BankSync
         ])->save();
 
         return $written;
+    }
+
+    /**
+     * Where the movements of a linked bank account went before, when it fed another account
+     * (through this connection or one closed since) and some could still move to the one it
+     * feeds now. An account that receives a bank account of the same name is not it: two
+     * people of a family may use the same bank.
+     *
+     * @return array{account: Account, batches: list<int>, count: int}|null
+     */
+    public function broughtElsewhere(BankAccountLink $link): ?array
+    {
+        $account = $link->account;
+
+        if ($account === null || $account->isCreditCard()) {
+            return null;
+        }
+
+        $batches = ImportBatch::query()
+            ->where('user_id', $link->connection->user_id)
+            ->where('format', 'api')
+            ->where('filename', mb_substr($this->batchName($link->connection, $link), 0, 255))
+            ->where('account_id', '!=', $account->id)
+            ->whereNotIn('account_id', BankAccountLink::query()
+                ->select('account_id')
+                ->whereNotNull('account_id')
+                ->where('name', $link->name)
+                ->whereKeyNot($link->id))
+            ->whereHas('account', fn ($query) => $query->where('type', '!=', AccountType::CreditCard))
+            ->with('account')
+            ->latest('id')
+            ->get();
+
+        foreach ($batches->groupBy('account_id') as $group) {
+            $from = $group->firstOrFail()->account;
+            $ids = array_values($group->map(fn (ImportBatch $batch): int => $batch->id)->all());
+            $count = $this->ledger->countMovable($from, $account, $ids);
+
+            if ($count > 0) {
+                return ['account' => $from, 'batches' => $ids, 'count' => $count];
+            }
+        }
+
+        return null;
     }
 
     private function fail(BankConnection $connection, string $error, int $written): int

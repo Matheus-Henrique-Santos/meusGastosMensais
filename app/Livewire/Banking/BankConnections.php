@@ -6,6 +6,8 @@ use App\Banking\BankingManager;
 use App\Banking\BankSync;
 use App\Banking\ProviderUnavailable;
 use App\Enums\ConnectionStatus;
+use App\Finance\InvalidEntry;
+use App\Finance\Ledger;
 use App\Jobs\SyncBankConnection;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\BankAccountLink;
@@ -15,6 +17,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -25,6 +28,15 @@ use Livewire\Component;
 class BankConnections extends Component
 {
     use ShowsFeedback;
+
+    /**
+     * Entries of a bank account that went to another account before, waiting for the person
+     * to say whether they should follow it.
+     *
+     * @var array{link: int, from: string, to: string, count: int}|null
+     */
+    #[Locked]
+    public ?array $moveOffer = null;
 
     public function connect(string $provider): void
     {
@@ -64,8 +76,9 @@ class BankConnections extends Component
         $this->say("{$banking->label($provider)} conectado. Escolha qual conta sua recebe cada conta do banco e sincronize.");
     }
 
-    public function link(int $linkId, string $accountId): void
+    public function link(int $linkId, string $accountId, BankSync $sync): void
     {
+        $this->moveOffer = null;
         $link = BankAccountLink::query()->with(['connection', 'account'])->findOrFail($linkId);
         Gate::authorize('update', $link->connection);
 
@@ -104,10 +117,47 @@ class BankConnections extends Component
 
         $link->save();
 
+        $before = $sync->broughtElsewhere($link);
+
+        if ($before !== null) {
+            $this->moveOffer = ['link' => $link->id, 'from' => $before['account']->name, 'to' => $account->name, 'count' => $before['count']];
+        }
+
         $this->say("{$link->name} → {$account->name}. ".($synced && $link->synced_through === null
             ? 'A próxima sincronização traz os últimos '.BankSync::INITIAL_DAYS.' dias.'
-                .($previous !== null ? " O que já tinha vindo continua em {$previous->name}: se não for dela, exclua lá antes de sincronizar." : '')
+                .($before === null && $previous !== null ? " O que já tinha vindo continua em {$previous->name}: se não for dela, exclua lá antes de sincronizar." : '')
             : 'Os lançamentos chegam na próxima sincronização.'));
+    }
+
+    /** The entries that came before follow the bank account to the one it feeds now. */
+    public function moveImported(BankSync $sync, Ledger $ledger): void
+    {
+        $link = BankAccountLink::query()->with(['connection', 'account'])->findOrFail($this->moveOffer['link'] ?? 0);
+        Gate::authorize('update', $link->connection);
+
+        $this->moveOffer = null;
+        $before = $sync->broughtElsewhere($link);
+
+        if ($before === null || $link->account === null) {
+            $this->complain('Não há mais lançamentos para mover.');
+
+            return;
+        }
+
+        try {
+            $moved = $ledger->moveImported($before['account'], $link->account, $before['batches']);
+        } catch (InvalidEntry $e) {
+            $this->complain($e->getMessage());
+
+            return;
+        }
+
+        $this->say(($moved === 1 ? '1 lançamento foi' : "{$moved} lançamentos foram")." de {$before['account']->name} para {$link->account->name}. A próxima sincronização não repete nenhum.");
+    }
+
+    public function keepImported(): void
+    {
+        $this->moveOffer = null;
     }
 
     public function sync(int $id): void

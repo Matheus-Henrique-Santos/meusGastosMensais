@@ -182,6 +182,83 @@ test('confirms a pending charge on the card invoice, on a phone too', async ({ p
     await expect(confirm).toHaveCount(0);
 });
 
+test('an expense is marked as the payment of a card invoice, and taken back', async ({ page }) => {
+    const payment = `Pix do cartão ${Date.now().toString().slice(-6)} (e2e)`;
+    await signIn(page);
+
+    await page.goto('/lancamentos');
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    const form = page.getByRole('dialog');
+    await form.getByText('Despesa', { exact: true }).click();
+    await form.getByLabel('Descrição').fill(payment);
+    await form.getByLabel('Valor').fill('12,34');
+    await selectByText(form.getByLabel('Conta'), ACCOUNT);
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(form).toBeHidden();
+
+    await page.getByRole('button', { name: `Editar ${payment}` }).click();
+    await form.getByRole('button', { name: 'É pagamento de fatura' }).click();
+    await expect(form.getByText('Escolha o cartão.')).toBeVisible();
+    await selectByText(form.getByLabel('Pagou a fatura de um cartão?'), 'Cartão Roxo');
+    await shot(page, '30-mark-card-payment');
+    await form.getByRole('button', { name: 'É pagamento de fatura' }).click();
+    await expect(page.getByText(`${payment} agora é pagamento de fatura`)).toBeVisible();
+
+    // Both sides of the transfer: the account and the card.
+    const edit = page.getByRole('button', { name: `Editar ${payment}` });
+    await expect(edit).toHaveCount(2);
+    await edit.first().click();
+    await expect(form.getByText('Conta como pagamento da fatura de')).toContainText('Cartão Roxo');
+    await shot(page, '31-unmark-card-payment');
+    page.once('dialog', (dialog) => void dialog.accept());
+    await form.getByRole('button', { name: 'Não é, voltar a ser despesa' }).click();
+    await expect(page.getByText(`${payment} voltou a ser uma despesa`)).toBeVisible();
+    await expect(edit).toHaveCount(1);
+});
+
+test('a bank linked to the wrong account takes its entries to the right one', async ({ page }) => {
+    const right = `Conta certa ${Date.now().toString().slice(-6)}`;
+    await signIn(page);
+
+    await page.goto('/contas');
+    await page.getByRole('button', { name: 'Nova conta' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Nome').fill(right);
+    await dialog.getByRole('button', { name: 'Salvar' }).click();
+    await expect(dialog).toBeHidden();
+
+    await page.goto('/conexoes');
+    await page.getByRole('button', { name: 'Conectar Banco Demonstração' }).first().click();
+    await expect(page.getByText('Banco Demonstração conectado.')).toBeVisible();
+    // The newest connection comes first.
+    const link = page.getByLabel('Conta que recebe Banco Demonstração · Conta corrente').first();
+    await selectByText(link, ACCOUNT);
+    await expect(page.getByText(`→ ${ACCOUNT}.`)).toBeVisible();
+
+    // On a database where this already ran, the entries of that time are offered too.
+    const keep = dialog.getByRole('button', { name: /^Deixar em/ });
+    if (await keep.isVisible()) {
+        await keep.click();
+        await expect(dialog).toBeHidden();
+    }
+
+    await page.getByRole('button', { name: 'Sincronizar agora Banco Demonstração' }).first().click();
+    await expect(async () => {
+        await page.reload();
+        await expect(page.locator('section', { hasText: 'Sincronizar agora' }).first().getByText(/lido até/)).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 60_000 });
+
+    await selectByText(link, right);
+    await expect(dialog.getByText('mova antes de sincronizar')).toBeVisible();
+    await shot(page, '32-move-imported');
+    await dialog.getByRole('button', { name: `Mover para ${right}` }).click();
+    await expect(page.getByText(new RegExp(`lançamentos foram de ${ACCOUNT} para ${right}`))).toBeVisible();
+
+    page.once('dialog', (confirmation) => void confirmation.accept());
+    await page.getByRole('button', { name: 'Desconectar Banco Demonstração' }).first().click();
+    await expect(page.getByText('Conexão encerrada.')).toBeVisible();
+});
+
 test('the main screens open without errors', async ({ page }) => {
     await signIn(page);
 

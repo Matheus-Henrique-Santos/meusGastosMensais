@@ -19,6 +19,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -376,6 +377,77 @@ class Ledger
         }
 
         return $found;
+    }
+
+    /**
+     * Takes what some imports brought from one bank account to another of the same person, with
+     * what was deleted from them, so the next sync does not bring it back. Stays behind what
+     * the other account already has and the transfers between the two. Returns how many moved.
+     *
+     * @param  list<int>  $batches
+     */
+    public function moveImported(Account $from, Account $to, array $batches): int
+    {
+        if ($from->user_id !== $to->user_id || $from->id === $to->id) {
+            throw InvalidEntry::unknownAccount('toAccountId');
+        }
+
+        if ($to->isArchived()) {
+            throw InvalidEntry::archivedAccount('toAccountId');
+        }
+
+        // On a card each entry belongs to an invoice, and a payment is not an income.
+        if ($from->isCreditCard() || $to->isCreditCard()) {
+            throw InvalidEntry::movesOnlyBankAccounts();
+        }
+
+        return DB::transaction(function () use ($from, $to, $batches): int {
+            $this->lockImports($from->user_id);
+
+            $ids = $this->movable($from, $to, $batches)->pluck('id');
+
+            foreach ($ids->chunk(500) as $chunk) {
+                Transaction::query()->whereKey($chunk->all())->update(['account_id' => $to->id]);
+            }
+
+            $dismissed = DB::table('dismissed_imports')->where('account_id', $from->id)->whereIn('import_batch_id', $batches)->get(['import_key', 'import_batch_id']);
+
+            foreach ($dismissed->chunk(500) as $chunk) {
+                DB::table('dismissed_imports')->insertOrIgnore($chunk->map(fn (object $row): array => ['account_id' => $to->id] + (array) $row)->values()->all());
+            }
+
+            // The history of imports follows, unless something of the batch stayed.
+            ImportBatch::query()->whereKey($batches)->where('account_id', $from->id)
+                ->whereDoesntHave('transactions', fn ($query) => $query->where('account_id', $from->id))
+                ->update(['account_id' => $to->id]);
+
+            return $ids->count();
+        });
+    }
+
+    /**
+     * How many entries moveImported() would move.
+     *
+     * @param  list<int>  $batches
+     */
+    public function countMovable(Account $from, Account $to, array $batches): int
+    {
+        return $this->movable($from, $to, $batches)->count();
+    }
+
+    /**
+     * @param  list<int>  $batches
+     * @return Builder<Transaction>
+     */
+    private function movable(Account $from, Account $to, array $batches): Builder
+    {
+        $there = fn (string $column): Builder => Transaction::query()->select($column)->where('account_id', $to->id)->whereNotNull($column);
+
+        return Transaction::query()
+            ->where('account_id', $from->id)
+            ->whereIn('import_batch_id', $batches)
+            ->whereNotIn('import_key', $there('import_key'))
+            ->where(fn (Builder $query) => $query->whereNull('transfer_id')->orWhereNotIn('transfer_id', $there('transfer_id')));
     }
 
     /** One import at a time per person: the bank account and the card may come in at once. */
@@ -810,8 +882,8 @@ class Ledger
                 : Transaction::query()->whereKey($transaction->id);
 
             // Deleted is deleted: the next sync or statement would bring an imported entry back.
-            foreach ($entries()->whereNotNull('import_key')->get(['account_id', 'import_key']) as $imported) {
-                DB::table('dismissed_imports')->insertOrIgnore($imported->only('account_id', 'import_key'));
+            foreach ($entries()->whereNotNull('import_key')->get(['account_id', 'import_key', 'import_batch_id']) as $imported) {
+                DB::table('dismissed_imports')->insertOrIgnore($imported->only('account_id', 'import_key', 'import_batch_id'));
             }
 
             $entries()->delete();

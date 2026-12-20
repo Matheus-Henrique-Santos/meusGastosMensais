@@ -90,6 +90,11 @@ final class InvalidEntry extends DomainException
         return new self('Escolha um cartão de crédito com fechamento e vencimento definidos.', 'cardId');
     }
 
+    public static function movesOnlyBankAccounts(): self
+    {
+        return new self('Lançamentos de cartão não mudam de conta: eles pertencem às faturas dele.', 'toAccountId');
+    }
+
     public static function unknownInvoice(): self
     {
         return new self('Escolha uma fatura do cartão de destino.', 'invoiceId');

@@ -13,7 +13,7 @@ final readonly class PreviewRow
         public bool $dismissed = false,
         /** The invoice payment, already recorded by the person, that this line confirms. */
         public ?int $recordedId = null,
-        /** The credit card whose invoice this line paid: written as a transfer, not an expense. */
-        public ?int $cardId = null,
+        /** The card invoice this line paid: written as a transfer, not an expense. */
+        public ?CardPayment $payment = null,
     ) {}
 }

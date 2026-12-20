@@ -60,11 +60,11 @@ class StatementImporter
             $key = $keys[$index];
             $duplicate = isset($existing[$key]) || isset($dismissed[$key]) || isset($seen[$key]) || $line->amount->isZero();
             $recorded = $duplicate ? null : $payments->recorded($line);
-            $card = $duplicate || $recorded !== null ? null : $payments->cardPaid($line);
+            $payment = $duplicate || $recorded !== null ? null : $payments->cardPaid($line);
             $duplicate = $duplicate || $recorded !== null;
-            $category = $duplicate || $card !== null ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
+            $category = $duplicate || $payment !== null ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
 
-            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $card);
+            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $payment);
             $seen[$key] = true;
         }
 
@@ -76,9 +76,12 @@ class StatementImporter
      */
     public function import(User $user, Account $account, array $lines, string $filename, string $format): ImportBatch
     {
-        $rows = $this->preview($account, $lines);
+        return DB::transaction(function () use ($user, $account, $lines, $filename, $format): ImportBatch {
+            // One import at a time per person: the bank account and the card may come in at once,
+            // and each has to see the payment the other wrote.
+            User::query()->whereKey($account->user_id)->lock('for no key update')->value('id');
 
-        return DB::transaction(function () use ($user, $account, $rows, $filename, $format): ImportBatch {
+            $rows = $this->preview($account, $lines);
             $batch = new ImportBatch([
                 'filename' => mb_substr($filename, 0, 255),
                 'format' => $format,
@@ -88,13 +91,13 @@ class StatementImporter
             $batch->account()->associate($account);
             $batch->save();
 
-            [$new, $categories, $cards] = [[], [], []];
+            [$new, $categories, $paid] = [[], [], []];
 
             foreach ($rows as $row) {
                 if (! $row->duplicate) {
                     $new[$row->key] = $row->line;
                     $categories[$row->key] = $row->categoryId;
-                    $cards[$row->key] = $row->cardId;
+                    $paid[$row->key] = $row->payment;
                 } elseif ($row->recordedId !== null) {
                     $this->ledger->confirmPayment($account, $row->recordedId, $batch, $row->key);
                 }
@@ -102,7 +105,7 @@ class StatementImporter
 
             // The unique index has the last word: a concurrent import of the same file
             // makes some inserts no-ops, and the counts below reflect that.
-            $imported = $this->ledger->import($user, $account, $batch, $new, array_filter($categories), array_filter($cards));
+            $imported = $this->ledger->import($user, $account, $batch, $new, array_filter($categories), array_filter($paid));
 
             $batch->forceFill(['imported_count' => $imported, 'skipped_count' => count($rows) - $imported])->save();
 

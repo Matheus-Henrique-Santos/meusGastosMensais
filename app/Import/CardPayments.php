@@ -8,6 +8,7 @@ use App\Finance\InvoiceSummary;
 use App\Models\Account;
 use App\Models\Transaction;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Tells which lines of a statement are a credit card invoice being paid, so that the money
@@ -19,7 +20,7 @@ use Illuminate\Database\Eloquent\Builder;
  *
  * Holds what was already matched: one instance reads one statement.
  *
- * @phpstan-type Card array{id: int, words: list<string>, owed: array<int, array{0: string, 1: int}>, credits: array<int, array{0: string, 1: int}>}
+ * @phpstan-type Card array{id: int, words: list<string>, owed: array<int, array{0: string, 1: int, 2: int}>, credits: array<int, array{0: string, 1: int}>}
  */
 final class CardPayments
 {
@@ -75,9 +76,9 @@ final class CardPayments
     /**
      * The card whose invoice this line paid, when it is clear which one. It must be a card
      * that received this very amount around the date, or that owed it: exactly, or at least
-     * as much when the description names the card (a partial payment).
+     * as much when the description gives the whole name of the card (a partial payment).
      */
-    public function cardPaid(StatementLine $line): ?int
+    public function cardPaid(StatementLine $line): ?CardPayment
     {
         if ($this->account->isCreditCard() || ! $line->amount->isNegative() || ! Text::mentionsCardPayment($line->description)) {
             return null;
@@ -89,7 +90,7 @@ final class CardPayments
         $paid = [];
 
         foreach ($named !== [] ? $named : $cards as $index => $card) {
-            $match = $this->match($card, -$line->amount->cents, $line, $named !== []);
+            $match = $this->match($card, -$line->amount->cents, $line, Text::mentionsCard($line->description) && $card['words'] !== [] && array_diff($card['words'], $words) === []);
 
             if ($match !== null) {
                 $paid[$index] = $match;
@@ -101,9 +102,42 @@ final class CardPayments
         }
 
         $index = (int) array_key_first($paid);
-        $this->cards[$index] = $paid[$index];
+        [$this->cards[$index], $invoice] = $paid[$index];
 
-        return $paid[$index]['id'];
+        return new CardPayment($this->cards[$index]['id'], $invoice);
+    }
+
+    /**
+     * The expense, among some of this very amount in the bank accounts, that paid this card.
+     * One that names another card is out, one that names this card comes first. Without a
+     * name, and with more than one card, two candidates are one too many.
+     *
+     * @param  Collection<int, Transaction>  $expenses
+     */
+    public static function expenseOf(Account $card, StatementLine $line, Collection $expenses): ?Transaction
+    {
+        $own = Text::words($card->name);
+        $others = Account::query()
+            ->where('user_id', $card->user_id)
+            ->where('type', AccountType::CreditCard)
+            ->whereKeyNot($card->id)
+            ->pluck('name')
+            ->map(fn (mixed $name): array => array_diff(Text::words((string) $name), $own));
+
+        $expenses = $expenses->filter(fn (Transaction $expense): bool => Text::mentionsCardPayment($expense->description));
+        $names = fn (Transaction $expense, array $words): bool => array_intersect($words, Text::words($expense->description)) !== [];
+
+        $candidates = $expenses->filter(fn (Transaction $expense): bool => $names($expense, $own));
+
+        if ($candidates->isEmpty()) {
+            $candidates = $expenses->reject(fn (Transaction $expense): bool => $others->contains(fn (array $words): bool => $names($expense, $words)));
+
+            if ($others->isNotEmpty() && $candidates->count() > 1) {
+                return null;
+            }
+        }
+
+        return $candidates->sortBy(fn (Transaction $expense): float => abs($line->date->diffInDays($expense->occurred_on)))->first();
     }
 
     /**
@@ -121,13 +155,13 @@ final class CardPayments
     }
 
     /**
-     * The card with this payment taken off what it can still match, or null when the
-     * payment does not fit it.
+     * The card with this payment taken off what it can still match, and the invoice it paid
+     * when there is no doubt; null when the payment does not fit the card.
      *
      * @param  Card  $card
-     * @return Card|null
+     * @return array{0: Card, 1: int|null}|null
      */
-    private function match(array $card, int $cents, StatementLine $line, bool $named): ?array
+    private function match(array $card, int $cents, StatementLine $line, bool $partial): ?array
     {
         $from = $line->date->subDays(self::DAYS)->toDateString();
         $until = $line->date->addDays(self::DAYS)->toDateString();
@@ -136,23 +170,23 @@ final class CardPayments
             if ($credit === $cents && $date >= $from && $date <= $until) {
                 unset($card['credits'][$i]);
 
-                return $card;
+                return [$card, null];
             }
         }
 
         $closed = array_filter($card['owed'], fn (array $owed): bool => $owed[1] > 0 && $owed[0] <= $line->date->toDateString());
 
-        foreach ($closed as $i => [, $owed]) {
+        foreach ($closed as $i => [, $owed, $invoice]) {
             if ($owed === $cents) {
                 $card['owed'][$i][1] = 0;
 
-                return $card;
+                return [$card, $invoice];
             }
         }
 
         $total = array_sum(array_column($closed, 1));
 
-        if ($total === 0 || ! ($cents === $total || ($named && $cents <= $total))) {
+        if ($total === 0 || ! ($cents === $total || ($partial && $cents <= $total))) {
             return null;
         }
 
@@ -163,7 +197,7 @@ final class CardPayments
             $cents -= $used;
         }
 
-        return $card;
+        return [$card, null];
     }
 
     /**
@@ -196,7 +230,7 @@ final class CardPayments
 
             foreach (InvoiceSummary::forCard($account) as $summary) {
                 if (! $summary->remaining()->isZero()) {
-                    $owed[] = [$summary->invoice->closing_on->toDateString(), $summary->remaining()->cents];
+                    $owed[] = [$summary->invoice->closing_on->toDateString(), $summary->remaining()->cents, $summary->invoice->id];
                 }
             }
 

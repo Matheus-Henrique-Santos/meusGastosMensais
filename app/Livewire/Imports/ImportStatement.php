@@ -122,7 +122,7 @@ class ImportStatement extends Component
             'dismissed' => $row->dismissed,
             'recorded' => $row->recordedId !== null,
             'category' => $row->categoryId !== null ? $names[$row->categoryId] ?? null : null,
-            'card' => $row->cardId !== null ? $cards[$row->cardId] ?? null : null,
+            'card' => $row->payment !== null ? $cards[$row->payment->cardId] ?? null : null,
         ], $preview);
         $this->step = 'preview';
     }

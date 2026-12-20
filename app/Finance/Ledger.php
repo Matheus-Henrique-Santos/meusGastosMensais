@@ -6,6 +6,7 @@ use App\Enums\AccountType;
 use App\Enums\CategoryKind;
 use App\Enums\TransactionType;
 use App\Events\ExpensesRecorded;
+use App\Import\CardPayment;
 use App\Import\CardPayments;
 use App\Import\StatementLine;
 use App\Import\Text;
@@ -105,15 +106,15 @@ class Ledger
      * On a credit card, a payment read from the statement goes on the invoice it pays, not
      * on the one open on its date.
      *
-     * A line that paid a card invoice ($cards) is written as a transfer to that card. The
+     * A line that paid a card invoice ($paid) is written as a transfer to that card. The
      * other way round, a payment in the card's statement takes along the expense that an
      * earlier import of the bank account left without a card.
      *
      * @param  array<string, StatementLine>  $lines  keyed by import key
      * @param  array<string, int>  $categories  category id by import key (from the person's rules)
-     * @param  array<string, int>  $cards  credit card id by import key (see CardPayments)
+     * @param  array<string, CardPayment>  $paid  what each line paid, by import key (see CardPayments)
      */
-    public function import(User $user, Account $account, ImportBatch $batch, array $lines, array $categories = [], array $cards = []): int
+    public function import(User $user, Account $account, ImportBatch $batch, array $lines, array $categories = [], array $paid = []): int
     {
         if ($account->user_id !== $user->id) {
             throw InvalidEntry::unknownAccount();
@@ -163,8 +164,8 @@ class Ledger
                 'updated_at' => $now,
             ];
 
-            if (isset($cards[$key])) {
-                $toCards[] = [$row, $line, $this->account($user, $cards[$key], 'toAccountId', null)];
+            if (isset($paid[$key])) {
+                $toCards[] = [$row, $line, $this->account($user, $paid[$key]->cardId, 'toAccountId', null), $paid[$key]->invoiceId];
             } elseif ($cycle !== null && $row['invoice_payment']) {
                 $payments[] = $row;
             } else {
@@ -189,8 +190,8 @@ class Ledger
 
         usort($toCards, fn (array $a, array $b): int => $a[0]['occurred_on'] <=> $b[0]['occurred_on']);
 
-        foreach ($toCards as [$row, $line, $card]) {
-            $written += $this->importCardPayment($user, $row, $line, $card);
+        foreach ($toCards as [$row, $line, $card, $invoiceId]) {
+            $written += $this->importCardPayment($user, $row, $line, $card, $invoiceId);
         }
 
         if ($written > 0) {
@@ -209,7 +210,7 @@ class Ledger
      *
      * @param  array<string, mixed>  $row  the line, ready to insert as an expense
      */
-    private function importCardPayment(User $user, array $row, StatementLine $line, Account $card): int
+    private function importCardPayment(User $user, array $row, StatementLine $line, Account $card, ?int $invoiceId): int
     {
         $transferId = (string) Str::uuid();
 
@@ -244,15 +245,17 @@ class Ledger
             toAccountId: $card->id,
         );
         $leg = new Transaction;
-        $this->writeLeg($leg, $user, $card, $entry->amount, $entry, $transferId, $this->paymentInvoice($card, $entry, $leg));
+        // Statements may come newest first: what paid December must not go to an older invoice.
+        $invoice = $invoiceId !== null ? CreditCardInvoice::query()->where('account_id', $card->id)->find($invoiceId) : null;
+        $this->writeLeg($leg, $user, $card, $entry->amount, $entry, $transferId, $invoice ?? $this->paymentInvoice($card, $entry, $leg));
 
         return 1;
     }
 
     /**
      * The bank account was imported before the card: the payment is there as an expense. Now
-     * that the card confirms it, both become one transfer. Nothing happens when two expenses
-     * could be the one, or when the description does not speak of a card.
+     * that the card confirms it, both become one transfer. Nothing happens when it is not
+     * clear which expense it was (see CardPayments).
      */
     private function joinExpense(Account $card, StatementLine $line, string $key): void
     {
@@ -270,16 +273,18 @@ class Ledger
             // Typed in by hand, it is what the person says it is.
             ->whereNotNull('import_key')
             ->whereHas('account', fn ($query) => $query->where('type', '!=', AccountType::CreditCard))
+            ->orderBy('id')
             ->lockForUpdate()
-            ->get()
-            ->filter(fn (Transaction $expense): bool => Text::mentionsCardPayment($expense->description));
+            ->get();
 
-        if ($expenses->count() !== 1) {
+        $expense = CardPayments::expenseOf($card, $line, $expenses);
+
+        if ($expense === null) {
             return;
         }
 
         $transferId = (string) Str::uuid();
-        $this->becomeLeg($expenses->firstOrFail(), $transferId);
+        $this->becomeLeg($expense, $transferId);
         $this->becomeLeg($credit, $transferId);
     }
 
@@ -292,15 +297,18 @@ class Ledger
 
     /**
      * A payment the person recorded shows up in the statement: it takes the line's import
-     * key, so that this line is never imported again.
+     * key, so that this line is never imported again. Scheduled, it has now happened.
      */
     public function confirmPayment(Account $account, int $legId, ImportBatch $batch, string $key): void
     {
-        Transaction::query()
-            ->whereKey($legId)
-            ->where('account_id', $account->id)
-            ->whereNull('import_key')
-            ->update(['import_key' => $key, 'import_batch_id' => $batch->id]);
+        $leg = Transaction::query()->where('account_id', $account->id)->whereNotNull('transfer_id')->whereNull('import_key')->lockForUpdate()->find($legId);
+
+        if ($leg === null) {
+            return;
+        }
+
+        $leg->forceFill(['import_key' => $key, 'import_batch_id' => $batch->id])->save();
+        Transaction::query()->where('transfer_id', $leg->transfer_id)->update(['paid' => true]);
     }
 
     /**

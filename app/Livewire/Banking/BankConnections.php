@@ -106,7 +106,7 @@ class BankConnections extends Component
 
         $this->say("{$link->name} → {$account->name}. ".($synced && $link->synced_through === null
             ? 'A próxima sincronização traz os últimos '.BankSync::INITIAL_DAYS.' dias.'
-                .($previous !== null ? " O que já tinha vindo continua em {$previous->name}: exclua lá o que não for dela." : '')
+                .($previous !== null ? " O que já tinha vindo continua em {$previous->name}: se não for dela, exclua lá antes de sincronizar." : '')
             : 'Os lançamentos chegam na próxima sincronização.'));
     }
 

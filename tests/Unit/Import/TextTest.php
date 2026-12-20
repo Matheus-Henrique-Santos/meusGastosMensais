@@ -27,11 +27,14 @@ it('reads the description of a card payment in a bank account only as a hint', f
     ['Pagamento cartão de crédito', true],
     ['DEB AUT 1234', true],
     ['COMPRA CARTAO DEBITO PADARIA', false],
+    ['CARTAO DEBITO MERCADO', false],
+    ['PAGTO CARTAO DEBITO AUTOMATICO', true],
     ['ANUIDADE CARTAO', false],
     ['PIX JOAO', false],
 ]);
 
 it('keeps only the words that tell one card from another', function () {
     expect(Text::words('Cartão de Crédito Nubank'))->toBe(['nubank'])
+        ->and(Text::words('Cartão Banco do Brasil'))->toBe([])
         ->and(Text::words('PGTO FATURA ITAÚ C6 *8841'))->toBe(['itau', 'c6', '8841']);
 });

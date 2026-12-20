@@ -115,11 +115,14 @@ class BudgetManager extends Component
         $lines = BudgetReport::for($user, $month);
         $budgeted = $lines->map(fn (BudgetLine $line): int => $line->budget->category_id)->all();
 
+        // A subcategory is already inside its parent's line: with both budgeted, only the parent adds up.
+        $topLines = $lines->reject(fn (BudgetLine $line): bool => in_array($line->budget->category->parent_id, $budgeted, true));
+
         return view('livewire.budgets.budget-manager', [
             'lines' => $lines,
             'monthLabel' => $month->locale('pt_BR')->translatedFormat('F \d\e Y'),
-            'planned' => Money::fromCents((int) $lines->sum(fn (BudgetLine $line): int => $line->planned()->cents)),
-            'spent' => Money::fromCents((int) $lines->sum(fn (BudgetLine $line): int => $line->spent->cents)),
+            'planned' => Money::fromCents((int) $topLines->sum(fn (BudgetLine $line): int => $line->planned()->cents)),
+            'spent' => Money::fromCents((int) $topLines->sum(fn (BudgetLine $line): int => $line->spent->cents)),
             'categories' => $user->categories()
                 ->where('kind', CategoryKind::Expense->value)
                 ->whereNull('parent_id')

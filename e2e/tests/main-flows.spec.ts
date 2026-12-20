@@ -173,6 +173,8 @@ test('confirms a pending charge on the card invoice, on a phone too', async ({ p
     await expect(phone.getByRole('button', { name: `Confirmar a cobrança de ${charge}` })).toBeVisible();
     const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
+    const description = phone.locator('li', { hasText: charge }).getByText(charge);
+    expect(await description.evaluate((el) => el.scrollWidth <= el.clientWidth), 'description truncated').toBe(true);
     await shot(phone, '25-mobile-card-invoice-pending');
     await context.close();
 

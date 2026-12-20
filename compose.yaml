@@ -14,6 +14,9 @@ x-app: &app
   build: .
   image: meus-gastos:local
   restart: unless-stopped
+  # Services running on this machine, as http://host.docker.internal:<port>.
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   environment: &app-env
     APP_NAME: Meus Gastos
     APP_ENV: local
@@ -38,6 +41,19 @@ x-app: &app
     MAIL_PORT: 1025
     MAIL_FROM_ADDRESS: nao-responda@meusgastos.test
     BANKING_DEMO_WEBHOOK_SECRET: ${BANKING_DEMO_WEBHOOK_SECRET:-segredo-local-do-banco-demo}
+    # Optional services, off by default; see "Ligar os serviços opcionais" in the README.
+    # The addresses must be reachable from inside the container: localhost here is the container.
+    ALERTS_DRIVER: ${ALERTS_DRIVER:-mail}
+    NOTIFICA_API_URL: ${NOTIFICA_API_URL:-http://host.docker.internal:8090}
+    NOTIFICA_API_KEY: ${NOTIFICA_API_KEY:-}
+    IMPORT_DRIVER: ${IMPORT_DRIVER:-local}
+    EXTRATO_API_URL: ${EXTRATO_API_URL:-http://host.docker.internal:8130}
+    EXTRATO_API_KEY: ${EXTRATO_API_KEY:-}
+    IMPORT_FALLBACK: ${IMPORT_FALLBACK:-true}
+    CREDIT_DRIVER: ${CREDIT_DRIVER:-local}
+    MOTOR_CREDITO_URL: ${MOTOR_CREDITO_URL:-http://host.docker.internal:8120}
+    MOTOR_CREDITO_API_KEY: ${MOTOR_CREDITO_API_KEY:-}
+    CREDIT_FALLBACK: ${CREDIT_FALLBACK:-true}
 
 services:
   app:

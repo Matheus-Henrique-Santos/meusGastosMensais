@@ -154,6 +154,21 @@ jobs:
           Import-Module Pester -MinimumVersion 5.0.0
           Invoke-Pester -Path ./tests/dev.Tests.ps1 -CI
 
+      - name: Integration settings of .env reach every container
+        run: |
+          cp .env.example .env
+          docker compose config --format json > defaults.json
+          sed -i 's/^IMPORT_DRIVER=.*/IMPORT_DRIVER=extrato-api/; s/^EXTRATO_API_KEY=.*/EXTRATO_API_KEY=ex_ci/; s/^CREDIT_DRIVER=.*/CREDIT_DRIVER=motor-credito/; s/^ALERTS_DRIVER=.*/ALERTS_DRIVER=notifica-api/' .env
+          docker compose config --format json > changed.json
+          for service in app queue scheduler; do
+            env=".services.$service.environment"
+            test "$(jq -r "$env | [.IMPORT_DRIVER, .CREDIT_DRIVER, .ALERTS_DRIVER, .EXTRATO_API_URL] | join(\" \")" defaults.json)" \
+              = "local local mail http://host.docker.internal:8130"
+            test "$(jq -r "$env | [.IMPORT_DRIVER, .CREDIT_DRIVER, .ALERTS_DRIVER, .EXTRATO_API_KEY] | join(\" \")" changed.json)" \
+              = "extrato-api motor-credito notifica-api ex_ci"
+          done
+          rm .env
+
       - name: Both scripts refuse a busy port and honour .env
         run: |
           # A fake docker records the ports handed to "compose up" and stops there.

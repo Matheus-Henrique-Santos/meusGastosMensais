@@ -152,6 +152,18 @@ curl -H "Authorization: Bearer <token>" http://localhost:8020/api/v1/accounts
 
 A especificação completa está em [`docs/openapi.json`](docs/openapi.json) (abre em qualquer visualizador OpenAPI, como o Swagger Editor).
 
+### Ligar os serviços opcionais
+
+Avisos, leitura de OFX e simulador funcionam sozinhos. Para usar os serviços do portfólio que estiverem no ar, escolha o driver e a chave no `.env` e rode `./dev.sh` (ou `.\dev.ps1`) de novo:
+
+```dotenv
+ALERTS_DRIVER=notifica-api      # NOTIFICA_API_KEY=nt_...
+IMPORT_DRIVER=extrato-api       # EXTRATO_API_KEY=ex_...
+CREDIT_DRIVER=motor-credito     # MOTOR_CREDITO_API_KEY=...
+```
+
+Dentro do container, `localhost` é o próprio container. Por isso o endereço padrão no Docker é `http://host.docker.internal:<porta>`, que no Docker Desktop alcança os serviços da sua máquina; se o seu `.env` é antigo e ainda tem as linhas `*_URL=http://localhost:...`, apague-as. Com o Docker instalado direto no Linux ou no WSL, serviços presos a `127.0.0.1` não são alcançáveis por esse nome: ponha os dois projetos na mesma rede, como em `compose.eco.yaml`.
+
 ### Validar no seu PC
 
 Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo (inclusive só com o teclado).

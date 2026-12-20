@@ -67,6 +67,20 @@ class CardInvoices extends Component
         $this->month = $month;
     }
 
+    /** A pending purchase (a subscription, say) that the card did charge: from now on it adds up. */
+    public function confirm(int $id, Ledger $ledger): void
+    {
+        $transaction = Transaction::query()
+            ->where('account_id', $this->account()->id)
+            ->whereNull('transfer_id')
+            ->findOrFail($id);
+        Gate::authorize('update', $transaction);
+
+        $ledger->setPaid($transaction, true);
+
+        $this->say("Cobrança confirmada: {$transaction->description}.");
+    }
+
     public function openPayment(): void
     {
         $summary = $this->selected($this->summaries());

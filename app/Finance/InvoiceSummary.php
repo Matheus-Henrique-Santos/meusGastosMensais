@@ -13,6 +13,9 @@ use Carbon\CarbonImmutable;
  * invoice ends up in credit (paid more than it owed, or a refund bigger than its
  * purchases) is carried into the next one, as the card issuer does, so the money
  * is never lost between invoices.
+ *
+ * Only confirmed entries add up, the same ones that use the card's limit and count as
+ * spending. Purchases still pending (a subscription not charged yet) are told apart.
  */
 final readonly class InvoiceSummary
 {
@@ -21,6 +24,7 @@ final readonly class InvoiceSummary
         public Money $total,
         public Money $paid,
         public Money $carried,
+        public Money $pending,
     ) {}
 
     /**
@@ -38,8 +42,9 @@ final readonly class InvoiceSummary
             ->leftJoin('transactions', 'transactions.invoice_id', '=', 'credit_card_invoices.id')
             ->groupBy('credit_card_invoices.id')
             ->select('credit_card_invoices.*')
-            ->selectRaw('coalesce(sum(case when transactions.transfer_id is null then transactions.amount end), 0) as charges')
-            ->selectRaw('coalesce(sum(case when transactions.transfer_id is not null then transactions.amount end), 0) as payments')
+            ->selectRaw('coalesce(sum(case when transactions.paid and transactions.transfer_id is null then transactions.amount end), 0) as charges')
+            ->selectRaw('coalesce(sum(case when transactions.paid and transactions.transfer_id is not null then transactions.amount end), 0) as payments')
+            ->selectRaw('coalesce(sum(case when not transactions.paid and transactions.transfer_id is null then transactions.amount end), 0) as pending')
             ->orderBy('reference_month')
             ->get();
 
@@ -49,6 +54,7 @@ final readonly class InvoiceSummary
                 Money::fromCents(-(int) $invoice->getAttribute('charges')),
                 Money::fromCents((int) $invoice->getAttribute('payments')),
                 $credit,
+                Money::fromCents(-(int) $invoice->getAttribute('pending')),
             );
             $summaries[] = $summary;
             $credit = $summary->creditLeft();

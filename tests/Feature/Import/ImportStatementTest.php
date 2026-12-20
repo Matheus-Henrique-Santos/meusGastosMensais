@@ -149,10 +149,21 @@ it('pays the card invoice with the payment read from its statement, without call
         // The refund stays on the invoice open on its date.
         ->call('select', '2027-01')->assertSeeHtml('data-total>-R$ 20,00<');
 
-    expect(app(DashboardReport::class)->for($this->user)->income->isZero())->toBeTrue();
+    // The refund lowers the month's expenses; what paid the invoice counts in neither total.
+    $overview = app(DashboardReport::class)->for($this->user);
+    expect([$overview->income->cents, $overview->expenses->cents])->toBe([0, 148000]);
 
-    Livewire::test(TransactionList::class)
-        ->assertViewHas('summary', fn (MonthlySummary $summary) => $summary->income->isZero() && $summary->expenses->cents === -150000);
+    $list = Livewire::test(TransactionList::class)
+        ->assertViewHas('summary', fn (MonthlySummary $summary) => $summary->income->isZero() && $summary->expenses->cents === -148000);
+
+    // Changing the description of a payment leaves it on the invoice it paid.
+    $list->call('edit', Transaction::query()->where('description', 'PGTO FATURA')->sole()->id)
+        ->set('form.description', 'Pagamento da fatura de dezembro')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    Livewire::test(CardInvoices::class, ['accountId' => $card->id])
+        ->call('select', '2026-12')->assertSeeHtml('data-status>Paga<');
 });
 
 it('explains what is wrong with the file or the mapping', function () {

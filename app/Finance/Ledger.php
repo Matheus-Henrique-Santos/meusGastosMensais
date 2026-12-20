@@ -566,6 +566,14 @@ class Ledger
         $category = $this->category($user, $entry);
 
         $transaction = $existing ?? new Transaction;
+
+        // A payment read from a statement is on the invoice it paid, not on the one of its
+        // date: changing only the description or the category leaves it there.
+        $keepsInvoice = $transaction->exists
+            && $transaction->invoice_id !== null
+            && $transaction->account_id === $account->id
+            && $transaction->occurred_on->toDateString() === $entry->occurredOn->toDateString();
+
         $transaction->user()->associate($user);
 
         if (! $transaction->exists) {
@@ -575,7 +583,11 @@ class Ledger
         $transaction->account()->associate($account);
         $transaction->category()->associate($category);
         $cycle = $account->billingCycle();
-        $transaction->invoice()->associate($cycle !== null ? $this->invoice($account, $cycle, $cycle->invoiceMonthFor($entry->occurredOn)) : null);
+
+        if (! $keepsInvoice || $cycle === null) {
+            $transaction->invoice()->associate($cycle !== null ? $this->invoice($account, $cycle, $cycle->invoiceMonthFor($entry->occurredOn)) : null);
+        }
+
         $transaction->fill([
             'type' => $entry->type,
             'amount' => $entry->type === TransactionType::Expense ? $entry->amount->negate() : $entry->amount,

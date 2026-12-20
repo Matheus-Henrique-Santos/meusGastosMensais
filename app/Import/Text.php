@@ -59,7 +59,7 @@ final class Text
     {
         $text = self::normalize($description);
 
-        return preg_match('/\b(pagamento|pagto|pgto|pag(?!\s*\*))\b/', $text) === 1
+        return preg_match('/\b(pagamentos?|pagto|pgto|pag(?!\s*\*)|deb(ito)? (automatico|aut)|fatura (paga|quitada))\b/', $text) === 1
             && preg_match('/\b(estorno|est|cancelamento|devolucao|reembolso)\b/', $text) !== 1;
     }
 

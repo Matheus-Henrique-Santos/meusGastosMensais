@@ -9,7 +9,6 @@ use App\Finance\InvalidEntry;
 use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
 use App\Finance\MonthlySummary;
-use App\Import\Text;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\TransactionForm;
 use App\Models\Account;
@@ -258,8 +257,8 @@ class TransactionList extends Component
         $credits = $this->filtered($user, $month)
             ->where('type', TransactionType::Income)
             ->whereIn('account_id', $user->accounts()->select('id')->where('type', AccountType::CreditCard))
-            ->get(['description', 'amount']);
-        $refunds = $credits->reject(fn (Transaction $credit): bool => Text::isInvoicePayment($credit->description));
+            ->get(['invoice_payment', 'amount']);
+        $refunds = $credits->reject(fn (Transaction $credit): bool => $credit->invoice_payment);
         $cents = fn (Transaction $credit): int => $credit->amount->cents;
 
         return new MonthlySummary(

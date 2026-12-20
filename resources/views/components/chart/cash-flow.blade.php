@@ -9,7 +9,8 @@
     $max = max(1, ...array_map(fn ($flow) => max($flow->income, $flow->expenses), $flows));
     $group = $width / count($flows);
     $bar = min(28, $group * 0.28);
-    $scale = fn (int $cents) => round($cents / $max * ($base - 8), 1);
+    // A month with more refunds than purchases has negative expenses: no bar, the table has the number.
+    $scale = fn (int $cents) => round(max(0, $cents) / $max * ($base - 8), 1);
 @endphp
 
 <figure {{ $attributes }}>

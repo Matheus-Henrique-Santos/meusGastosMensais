@@ -156,14 +156,31 @@ it('pays the card invoice with the payment read from its statement, without call
     $list = Livewire::test(TransactionList::class)
         ->assertViewHas('summary', fn (MonthlySummary $summary) => $summary->income->isZero() && $summary->expenses->cents === -148000);
 
-    // Changing the description of a payment leaves it on the invoice it paid.
+    // Renamed and with its date corrected, it is still the payment of that invoice.
     $list->call('edit', Transaction::query()->where('description', 'PGTO FATURA')->sole()->id)
-        ->set('form.description', 'Pagamento da fatura de dezembro')
+        ->set('form.description', 'Quitei dezembro')
+        ->set('form.occurredOn', '2026-12-13')
         ->call('save')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertViewHas('summary', fn (MonthlySummary $summary) => $summary->expenses->cents === -148000);
+
+    expect(app(DashboardReport::class)->for($this->user)->expenses->cents)->toBe(148000);
 
     Livewire::test(CardInvoices::class, ['accountId' => $card->id])
         ->call('select', '2026-12')->assertSeeHtml('data-status>Paga<');
+});
+
+it('draws the cash flow of a month with more refunds than purchases', function () {
+    $card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10)->create();
+
+    Livewire::actingAs($this->user)->test(ImportStatement::class)
+        ->set('accountId', (string) $card->id)
+        ->set('file', UploadedFile::fake()->createWithContent('cartao.csv', "Data;Histórico;Valor\n".today()->format('d/m/Y').';Estorno loja;80,00'))
+        ->call('analyze')
+        ->call('confirm')
+        ->assertHasNoErrors();
+
+    $this->get(route('dashboard'))->assertOk()->assertSee('-R$ 80,00')->assertDontSee('height="-', false);
 });
 
 it('explains what is wrong with the file or the mapping', function () {

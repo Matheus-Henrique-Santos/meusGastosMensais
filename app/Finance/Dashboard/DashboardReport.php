@@ -5,7 +5,6 @@ namespace App\Finance\Dashboard;
 use App\Enums\AccountType;
 use App\Enums\TransactionType;
 use App\Finance\AccountBalances;
-use App\Import\Text;
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\Transaction;
@@ -72,9 +71,9 @@ final class DashboardReport
     private function cashFlow(User $user, CarbonImmutable $month): array
     {
         $first = $month->subMonths(self::MONTHS - 1);
-        $cardCredit = sprintf(
-            "case when transactions.type = '%s' and accounts.type = '%s' then transactions.description end",
-            TransactionType::Income->value,
+        // "income" on a card is either its invoice being paid or a purchase given back.
+        $kind = sprintf(
+            "case when transactions.type = 'income' and accounts.type = '%s' then case when transactions.invoice_payment then 'payment' else 'expense' end else transactions.type end",
             AccountType::CreditCard->value,
         );
 
@@ -84,22 +83,17 @@ final class DashboardReport
             ->where('transactions.paid', true)
             ->whereIn('transactions.type', [TransactionType::Income->value, TransactionType::Expense->value])
             ->whereBetween('transactions.occurred_on', [$first->toDateString(), $month->endOfMonth()->toDateString()])
-            ->groupBy('transactions.occurred_on', 'transactions.type')
-            ->groupByRaw($cardCredit)
-            ->selectRaw("transactions.occurred_on, transactions.type, {$cardCredit} as card_credit, sum(transactions.amount) as total")
+            ->groupBy('transactions.occurred_on')
+            ->groupByRaw($kind)
+            ->selectRaw("transactions.occurred_on, {$kind} as kind, sum(transactions.amount) as total")
             ->toBase()
             ->get();
 
         $totals = [];
 
         foreach ($rows as $row) {
-            if ($row->card_credit !== null && Text::isInvoicePayment((string) $row->card_credit)) {
-                continue;
-            }
-
             $key = substr((string) $row->occurred_on, 0, 7);
-            $type = $row->card_credit !== null ? TransactionType::Expense->value : (string) $row->type;
-            $totals[$key][$type] = ($totals[$key][$type] ?? 0) + (int) $row->total;
+            $totals[$key][(string) $row->kind] = ($totals[$key][(string) $row->kind] ?? 0) + (int) $row->total;
         }
 
         $flows = [];

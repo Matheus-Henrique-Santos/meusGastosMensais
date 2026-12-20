@@ -2,6 +2,7 @@
 
 namespace App\Finance;
 
+use App\Enums\AccountType;
 use App\Enums\CategoryKind;
 use App\Enums\TransactionType;
 use App\Events\ExpensesRecorded;
@@ -150,11 +151,12 @@ class Ledger
                 'import_key' => (string) $key,
                 'invoice_id' => $cycle === null ? null : ($invoices[$cycle->invoiceMonthFor($line->date)->toDateString()]
                     ??= $this->invoice($account, $cycle, $cycle->invoiceMonthFor($line->date))->id),
+                'invoice_payment' => $this->paysInvoice($account, $line->amount->isNegative() ? TransactionType::Expense : TransactionType::Income, $line->description),
                 'created_at' => $now,
                 'updated_at' => $now,
             ];
 
-            if ($cycle !== null && ! $line->amount->isNegative() && Text::isInvoicePayment($line->description)) {
+            if ($cycle !== null && $row['invoice_payment']) {
                 $payments[] = $row;
             } else {
                 $rows[] = $row;
@@ -560,6 +562,12 @@ class Ledger
         }
     }
 
+    /** A credit on a card that pays its invoice, rather than one giving a purchase back. */
+    private function paysInvoice(Account $account, TransactionType $type, string $description): bool
+    {
+        return $account->type === AccountType::CreditCard && $type === TransactionType::Income && Text::isInvoicePayment($description);
+    }
+
     private function writeSingle(User $user, Entry $entry, ?Transaction $existing, User $actor): Transaction
     {
         $account = $this->account($user, $entry->accountId, 'accountId', $existing?->account_id);
@@ -567,12 +575,11 @@ class Ledger
 
         $transaction = $existing ?? new Transaction;
 
-        // A payment read from a statement is on the invoice it paid, not on the one of its
-        // date: changing only the description or the category leaves it there.
-        $keepsInvoice = $transaction->exists
-            && $transaction->invoice_id !== null
-            && $transaction->account_id === $account->id
-            && $transaction->occurred_on->toDateString() === $entry->occurredOn->toDateString();
+        // Told from a refund once, when written: renaming a payment does not change what it is,
+        // and correcting its date leaves it on the invoice it paid.
+        $sameEntry = $transaction->exists && $transaction->account_id === $account->id && $transaction->type === $entry->type;
+        $paysInvoice = $sameEntry ? $transaction->invoice_payment : $this->paysInvoice($account, $entry->type, $entry->description);
+        $keepsInvoice = $sameEntry && $paysInvoice && $transaction->invoice_id !== null;
 
         $transaction->user()->associate($user);
 
@@ -588,6 +595,7 @@ class Ledger
             $transaction->invoice()->associate($cycle !== null ? $this->invoice($account, $cycle, $cycle->invoiceMonthFor($entry->occurredOn)) : null);
         }
 
+        $transaction->forceFill(['invoice_payment' => $paysInvoice]);
         $transaction->fill([
             'type' => $entry->type,
             'amount' => $entry->type === TransactionType::Expense ? $entry->amount->negate() : $entry->amount,

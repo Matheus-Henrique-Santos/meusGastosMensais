@@ -9,6 +9,7 @@ use App\Finance\InvalidEntry;
 use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
 use App\Finance\MonthlySummary;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\TransactionForm;
 use App\Models\Account;
@@ -29,7 +30,7 @@ use Livewire\Component;
  */
 class TransactionList extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public TransactionForm $form;
 

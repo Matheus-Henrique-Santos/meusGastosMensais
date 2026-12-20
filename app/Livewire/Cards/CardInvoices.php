@@ -8,6 +8,7 @@ use App\Finance\Entry;
 use App\Finance\InvalidEntry;
 use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
 use App\Models\Transaction;
@@ -29,7 +30,7 @@ use Livewire\Component;
  */
 class CardInvoices extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     #[Locked]
     public int $accountId;

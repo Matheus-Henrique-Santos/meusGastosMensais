@@ -6,6 +6,7 @@ use App\Enums\CategoryKind;
 use App\Enums\ConnectionStatus;
 use App\Finance\AccountBalances;
 use App\Jobs\SyncBankConnection;
+use App\Livewire\Transactions\TransactionList;
 use App\Models\Account;
 use App\Models\BankAccountLink;
 use App\Models\BankConnection;
@@ -16,6 +17,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Livewire\Livewire;
 
 beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-12-05 10:00'));
@@ -80,6 +82,18 @@ it('never duplicates when it runs again, even after more days have passed', func
 
     expect($this->sync->sync($this->connection))->toBe(count($new))
         ->and(Transaction::query()->count())->toBe($count + count($new));
+});
+
+it('does not bring back a movement the person deleted', function () {
+    $this->sync->sync($this->connection);
+    $count = Transaction::query()->count();
+
+    // Inside the days every sync reads again.
+    $deleted = Transaction::query()->orderByDesc('occurred_on')->firstOrFail();
+    Livewire::actingAs($this->user)->test(TransactionList::class)->call('delete', $deleted->id);
+
+    expect($this->sync->sync($this->connection))->toBe(0)
+        ->and(Transaction::query()->count())->toBe($count - 1);
 });
 
 it('namespaces the provider ids so they never clash with statement files', function () {

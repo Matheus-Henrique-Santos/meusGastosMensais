@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
  * has one, otherwise a hash of date, amount, normalised description and how many
  * times that same combination already appeared in the file. Re-importing a file, or
  * an overlapping period, therefore skips what is already there, while two identical
- * purchases on the same day in one file are both kept. New lines are categorised by
+ * purchases on the same day in one file are both kept. An entry the person deleted is
+ * skipped too, so it does not come back with the next sync. New lines are categorised by
  * the person's rules (see Categorizer).
  */
 class StatementImporter
@@ -43,16 +44,22 @@ class StatementImporter
             ->pluck('import_key')
             ->all());
 
+        $dismissed = array_flip(DB::table('dismissed_imports')
+            ->where('account_id', $account->id)
+            ->whereIn('import_key', array_unique($keys))
+            ->pluck('import_key')
+            ->all());
+
         $categorizer = Categorizer::for($account->user_id);
         $rows = [];
         $seen = [];
 
         foreach ($lines as $index => $line) {
             $key = $keys[$index];
-            $duplicate = isset($existing[$key]) || isset($seen[$key]) || $line->amount->isZero();
+            $duplicate = isset($existing[$key]) || isset($dismissed[$key]) || isset($seen[$key]) || $line->amount->isZero();
             $category = $duplicate ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
 
-            $rows[] = new PreviewRow($line, $key, $duplicate, $category);
+            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]));
             $seen[$key] = true;
         }
 

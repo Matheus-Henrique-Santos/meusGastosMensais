@@ -53,7 +53,7 @@ class ImportStatement extends Component
 
     public string $amountColumn = '';
 
-    /** @var list<array{date: string, description: string, amount: int, duplicate: bool, category: string|null}> */
+    /** @var list<array{date: string, description: string, amount: int, duplicate: bool, dismissed: bool, category: string|null}> */
     public array $rows = [];
 
     public function updatedFile(): void
@@ -118,6 +118,7 @@ class ImportStatement extends Component
             'description' => $row->line->description,
             'amount' => $row->line->amount->cents,
             'duplicate' => $row->duplicate,
+            'dismissed' => $row->dismissed,
             'category' => $row->categoryId !== null ? $names[$row->categoryId] ?? null : null,
         ], $preview);
         $this->step = 'preview';
@@ -148,9 +149,9 @@ class ImportStatement extends Component
 
         $this->restart();
         $this->say($batch->imported_count === 0
-            ? 'Nada novo: todos os lançamentos deste arquivo já estavam na conta.'
+            ? 'Nada novo: os lançamentos deste arquivo já estavam na conta ou foram excluídos por você.'
             : "{$batch->imported_count} ".($batch->imported_count === 1 ? 'lançamento importado' : 'lançamentos importados')
-                ." em {$account->name}".($batch->skipped_count > 0 ? ", {$batch->skipped_count} ignorados (já existiam ou sem valor)." : '.'));
+                ." em {$account->name}".($batch->skipped_count > 0 ? ", {$batch->skipped_count} ignorados (já existiam, foram excluídos por você ou não têm valor)." : '.'));
     }
 
     public function back(): void

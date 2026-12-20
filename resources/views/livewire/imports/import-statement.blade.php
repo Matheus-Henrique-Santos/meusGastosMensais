@@ -120,9 +120,12 @@
                                 {{ $newCount }} {{ $newCount === 1 ? 'lançamento novo' : 'lançamentos novos' }} somando
                                 <span @class(['font-semibold tabular-nums', 'text-expense-600' => $newTotal->isNegative(), 'text-income-600' => ! $newTotal->isNegative()])>{{ $newTotal->format() }}</span>.
                                 @if (count($rows) > $newCount)
-                                    {{ count($rows) - $newCount }} já {{ count($rows) - $newCount === 1 ? 'existe' : 'existem' }} na conta e {{ count($rows) - $newCount === 1 ? 'será ignorado' : 'serão ignorados' }}.
+                                    {{ count($rows) - $newCount }} {{ count($rows) - $newCount === 1 ? 'será ignorado' : 'serão ignorados' }}: já na conta, excluídos por você ou sem valor.
                                 @endif
                             </p>
+                        @endif
+                        @if (in_array(true, array_column($rows, 'dismissed'), true))
+                            <p class="mt-1 text-sm text-ink-500">O que você excluiu antes não volta com o arquivo. Se mudou de ideia, lance à mão em Lançamentos.</p>
                         @endif
                     </div>
                     <div class="flex gap-2">
@@ -141,7 +144,7 @@
                             <span class="w-20 shrink-0 text-ink-500 tabular-nums">{{ \Carbon\CarbonImmutable::parse($row['date'])->format('d/m/Y') }}</span>
                             <span @class(['min-w-0 flex-1 truncate', $row['duplicate'] ? 'text-ink-500' : 'text-ink-800'])>{{ $row['description'] }}</span>
                             @if ($row['duplicate'])
-                                <span class="shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600">Já importado</span>
+                                <span class="shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600">{{ $row['dismissed'] ? 'Excluído por você' : 'Já importado' }}</span>
                             @elseif ($row['category'])
                                 <span class="hidden shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:inline" title="Categoria definida por uma regra">{{ $row['category'] }}</span>
                             @endif

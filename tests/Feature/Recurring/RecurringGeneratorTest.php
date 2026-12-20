@@ -119,6 +119,17 @@ it('puts card bills on the right invoice', function () {
         ->toBe(['2027-01', '2027-02']);
 });
 
+it('tells the invoice payment from other credits of a card', function () {
+    $card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10)->create();
+    $income = ['account_id' => $card->id, 'type' => TransactionType::Income, 'category_id' => null];
+    rent(['description' => 'Pagamento da fatura', ...$income]);
+    rent(['description' => 'Cashback', ...$income]);
+
+    $this->generator->run($this->today);
+
+    expect(Transaction::query()->pluck('invoice_payment', 'description')->all())->toEqual(['Pagamento da fatura' => true, 'Cashback' => false]);
+});
+
 it('rewrites only upcoming pending entries when the recurrence changes', function () {
     $recurring = rent(['frequency' => Frequency::Weekly, 'starts_on' => '2026-11-20']);
     $this->generator->run($this->today);

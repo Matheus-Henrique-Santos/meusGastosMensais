@@ -124,6 +124,9 @@
                                 @endif
                             </p>
                         @endif
+                        @if (array_filter(array_column($rows, 'card')) !== [])
+                            <p class="mt-1 text-sm text-ink-500">Pagamento de fatura entra como transferência para o cartão: as compras já contam como despesa lá.</p>
+                        @endif
                         @if (in_array(true, array_column($rows, 'dismissed'), true))
                             <p class="mt-1 text-sm text-ink-500">O que você excluiu antes não volta com o arquivo. Se mudou de ideia, lance à mão em Lançamentos.</p>
                         @endif
@@ -144,7 +147,9 @@
                             <span class="w-20 shrink-0 text-ink-500 tabular-nums">{{ \Carbon\CarbonImmutable::parse($row['date'])->format('d/m/Y') }}</span>
                             <span @class(['min-w-0 flex-1 truncate', $row['duplicate'] ? 'text-ink-500' : 'text-ink-800'])>{{ $row['description'] }}</span>
                             @if ($row['duplicate'])
-                                <span class="shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600">{{ $row['dismissed'] ? 'Excluído por você' : 'Já importado' }}</span>
+                                <span class="shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600">{{ match (true) { $row['dismissed'] => 'Excluído por você', $row['recorded'] => 'Já lançado', default => 'Já importado' } }}</span>
+                            @elseif ($row['card'])
+                                <span class="max-w-40 shrink-0 truncate rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700" title="Entra como transferência para {{ $row['card'] }}, não como despesa">Fatura de {{ $row['card'] }}</span>
                             @elseif ($row['category'])
                                 <span class="hidden shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:inline" title="Categoria definida por uma regra">{{ $row['category'] }}</span>
                             @endif

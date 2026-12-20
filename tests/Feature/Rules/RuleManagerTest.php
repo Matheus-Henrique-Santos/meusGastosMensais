@@ -1,12 +1,17 @@
 <?php
 
 use App\Enums\CategoryKind;
+use App\Enums\TransactionType;
 use App\Livewire\Rules\RuleManager;
 use App\Models\Account;
+use App\Models\Budget;
 use App\Models\CategorizationRule;
 use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Notifications\BudgetThresholdReached;
+use App\Support\Money;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -119,3 +124,21 @@ it('answers 404 for rules of another user', function (string $action) {
 
     expect($rule->fresh())->not->toBeNull();
 })->with(['edit', 'delete']);
+
+it('warns about the budget that the rules just filled', function () {
+    Notification::fake();
+    Budget::factory()->for($this->transport)->create(['user_id' => $this->user->id, 'month' => '2026-11-01', 'amount' => Money::parse('100,00')]);
+    CategorizationRule::factory()->for($this->user)->for($this->transport)->create(['contains' => 'uber']);
+    Transaction::factory()->for($this->account)->create([
+        'user_id' => $this->user->id,
+        'description' => 'UBER *TRIP',
+        'type' => TransactionType::Expense,
+        'amount' => Money::parse('-120,00'),
+        'occurred_on' => '2026-11-15',
+        'paid' => true,
+    ]);
+
+    Livewire::actingAs($this->user)->test(RuleManager::class)->call('apply');
+
+    Notification::assertSentTo($this->user, BudgetThresholdReached::class, fn (BudgetThresholdReached $alert) => $alert->month === '2026-11' && $alert->threshold === 100);
+});

@@ -18,7 +18,8 @@ use Illuminate\Support\Facades\DB;
  * an overlapping period, therefore skips what is already there, while two identical
  * purchases on the same day in one file are both kept. An entry the person deleted is
  * skipped too, so it does not come back with the next sync. New lines are categorised by
- * the person's rules (see Categorizer).
+ * the person's rules (see Categorizer). One that paid a card invoice becomes a transfer to
+ * the card, or just confirms the payment already recorded (see CardPayments).
  */
 class StatementImporter
 {
@@ -51,15 +52,19 @@ class StatementImporter
             ->all());
 
         $categorizer = Categorizer::for($account->user_id);
+        $payments = new CardPayments($account);
         $rows = [];
         $seen = [];
 
         foreach ($lines as $index => $line) {
             $key = $keys[$index];
             $duplicate = isset($existing[$key]) || isset($dismissed[$key]) || isset($seen[$key]) || $line->amount->isZero();
-            $category = $duplicate ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
+            $recorded = $duplicate ? null : $payments->recorded($line);
+            $payment = $duplicate || $recorded !== null ? null : $payments->cardPaid($line);
+            $duplicate = $duplicate || $recorded !== null;
+            $category = $duplicate || $payment !== null ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
 
-            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]));
+            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $payment);
             $seen[$key] = true;
         }
 
@@ -71,9 +76,12 @@ class StatementImporter
      */
     public function import(User $user, Account $account, array $lines, string $filename, string $format): ImportBatch
     {
-        $rows = $this->preview($account, $lines);
+        return DB::transaction(function () use ($user, $account, $lines, $filename, $format): ImportBatch {
+            // One import at a time per person: the bank account and the card may come in at once,
+            // and each has to see the payment the other wrote.
+            User::query()->whereKey($account->user_id)->lock('for no key update')->value('id');
 
-        return DB::transaction(function () use ($user, $account, $rows, $filename, $format): ImportBatch {
+            $rows = $this->preview($account, $lines);
             $batch = new ImportBatch([
                 'filename' => mb_substr($filename, 0, 255),
                 'format' => $format,
@@ -83,18 +91,21 @@ class StatementImporter
             $batch->account()->associate($account);
             $batch->save();
 
-            [$new, $categories] = [[], []];
+            [$new, $categories, $paid] = [[], [], []];
 
             foreach ($rows as $row) {
                 if (! $row->duplicate) {
                     $new[$row->key] = $row->line;
                     $categories[$row->key] = $row->categoryId;
+                    $paid[$row->key] = $row->payment;
+                } elseif ($row->recordedId !== null) {
+                    $this->ledger->confirmPayment($account, $row->recordedId, $batch, $row->key);
                 }
             }
 
             // The unique index has the last word: a concurrent import of the same file
             // makes some inserts no-ops, and the counts below reflect that.
-            $imported = $this->ledger->import($user, $account, $batch, $new, array_filter($categories));
+            $imported = $this->ledger->import($user, $account, $batch, $new, array_filter($categories), array_filter($paid));
 
             $batch->forceFill(['imported_count' => $imported, 'skipped_count' => count($rows) - $imported])->save();
 

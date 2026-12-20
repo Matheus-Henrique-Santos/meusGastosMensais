@@ -11,7 +11,7 @@ As 14 entregas planejadas foram concluídas, cada um com critérios de aceite de
 - **Visão geral** com saldo em contas (sem cartões), receitas, despesas e resultado do mês, fluxo de caixa dos últimos 6 meses, gastos por categoria (subcategorias somadas na principal, as maiores e "Outras"), evolução do saldo em 30 dias e o que vence nos próximos 7 dias — gráficos SVG gerados no servidor, com tabela equivalente para leitores de tela.
 - **Contas** (corrente, poupança, carteira, cartão) com saldo inicial, saldo atual calculado e arquivamento.
 - **Categorias** de receita e despesa com subcategorias; um conjunto padrão é criado no cadastro.
-- **Lançamentos** do mês com navegação entre meses, filtros (conta, categoria com subcategorias, tipo, situação) e totais de receitas, despesas e resultado. Transferências entre contas são gravadas como um par e não contam como receita nem despesa; crédito no cartão também não é receita: o pagamento da fatura não entra em nenhum total e o estorno abate as despesas. No extrato do cartão, o pagamento vai para a fatura fechada mais antiga que ainda deve.
+- **Lançamentos** do mês com navegação entre meses, filtros (conta, categoria com subcategorias, tipo, situação) e totais de receitas, despesas e resultado. Transferências entre contas são gravadas como um par e não contam como receita nem despesa; crédito no cartão também não é receita: o pagamento da fatura não entra em nenhum total e o estorno abate as despesas. No extrato do cartão, o pagamento vai para a fatura fechada mais antiga que ainda deve. No extrato da conta corrente, a linha que pagou a fatura entra como transferência para o cartão (as compras já contam lá) quando o valor bate com o que um único cartão devia ou já recebeu; se o pagamento foi lançado antes, à mão ou pelo extrato do cartão, vira um só. Sem essa confirmação, fica como despesa.
 - **Importação de extratos** OFX (SGML e XML, em UTF-8 ou Windows-1252) e CSV com escolha das colunas, prévia com os repetidos marcados e confirmação antes de gravar.
 - **Cartão de crédito** com fechamento, vencimento e limite: compras à vista ou em até 48 parcelas caem na fatura certa, a fatura mostra total, pago, falta e situação (aberta, fechada, paga, vencida), o pagamento sai de outra conta e libera o limite, e o estorno cancela as parcelas ainda não faturadas e devolve as já faturadas como crédito na fatura aberta (para compras lançadas antes dessa regra, pergunta antes se o crédito já foi lançado à mão).
 - **Regras de categorização** ("contém uber → Transporte", com conta e faixa de valor opcionais e prioridade), aplicadas na importação e sob demanda aos lançamentos sem categoria; dá para criar uma regra a partir de um lançamento.
@@ -166,7 +166,7 @@ Dentro do container, `localhost` é o próprio container. Por isso o endereço p
 
 ### Validar no seu PC
 
-Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo (inclusive só com o teclado).
+Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, cobrança pendente confirmada na fatura do cartão (também no celular), as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo (inclusive só com o teclado).
 
 ```bash
 ./dev.sh validate          # WSL / Linux
@@ -181,7 +181,7 @@ Precisa, além do Docker, do **Node.js 20+** (Windows: `winget install OpenJS.No
 Ao final aparece o resumo e onde está o resultado, numa pasta nova por execução (fora do Git):
 
 ```text
-Validação: 11/11 fluxos ok · 2 pulados (pedem o notifica-api)
+Validação: 12/12 fluxos ok · 2 pulados (pedem o notifica-api)
 Relatório: validacao/2026-12-17_2110/relatorio/index.html
 Prints:    validacao/2026-12-17_2110/screenshots
 ```

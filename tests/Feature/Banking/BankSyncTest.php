@@ -6,6 +6,7 @@ use App\Enums\CategoryKind;
 use App\Enums\ConnectionStatus;
 use App\Finance\AccountBalances;
 use App\Jobs\SyncBankConnection;
+use App\Livewire\Banking\BankConnections;
 use App\Livewire\Transactions\TransactionList;
 use App\Models\Account;
 use App\Models\BankAccountLink;
@@ -155,4 +156,35 @@ it('stores amounts in cents with the sign of the bank', function () {
     $rent = Transaction::query()->where('description', 'Aluguel')->firstOrFail();
 
     expect([$salary->amount->cents, $rent->amount->cents])->toBe([Money::parse('6.500,00')->cents, Money::parse('-1.800,00')->cents]);
+});
+
+it('reads the whole first period again for another account', function () {
+    $this->sync->sync($this->connection);
+    $count = Transaction::query()->where('account_id', $this->account->id)->count();
+    $right = Account::factory()->for($this->user)->create(['name' => 'Conta certa']);
+
+    Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->call('link', $this->link->id, (string) $right->id)
+        ->assertSet('notice', 'Checking → Conta certa. A próxima sincronização traz os últimos 90 dias. O que já tinha vindo continua em Corrente: se não for dela, exclua lá antes de sincronizar.')
+        // Choosing the same account again changes nothing.
+        ->call('link', $this->link->id, (string) $right->id)
+        ->assertSet('problem', null);
+
+    $this->sync->sync($this->connection->fresh());
+
+    expect(Transaction::query()->where('account_id', $right->id)->count())->toBe($count)
+        ->and(Transaction::query()->where('account_id', $this->account->id)->count())->toBe($count);
+});
+
+it('keeps the full re-read of an account linked while a sync was running', function () {
+    $right = Account::factory()->for($this->user)->create();
+
+    // The person switches the account while the job is writing to the first one.
+    ImportBatch::created(function () use ($right): void {
+        BankAccountLink::query()->whereKey($this->link->id)->update(['account_id' => $right->id, 'synced_through' => null]);
+    });
+    $this->sync->sync($this->connection);
+    ImportBatch::flushEventListeners();
+
+    expect($this->link->fresh()->synced_through)->toBeNull();
 });

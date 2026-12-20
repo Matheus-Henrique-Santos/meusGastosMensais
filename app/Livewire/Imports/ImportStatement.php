@@ -53,7 +53,7 @@ class ImportStatement extends Component
 
     public string $amountColumn = '';
 
-    /** @var list<array{date: string, description: string, amount: int, duplicate: bool, dismissed: bool, category: string|null}> */
+    /** @var list<array{date: string, description: string, amount: int, duplicate: bool, dismissed: bool, recorded: bool, category: string|null, card: string|null}> */
     public array $rows = [];
 
     public function updatedFile(): void
@@ -112,6 +112,7 @@ class ImportStatement extends Component
         }
 
         $names = $this->user()->categories()->pluck('name', 'id');
+        $cards = $this->user()->accounts()->pluck('name', 'id');
 
         $this->rows = array_map(fn (PreviewRow $row) => [
             'date' => $row->line->date->toDateString(),
@@ -119,7 +120,9 @@ class ImportStatement extends Component
             'amount' => $row->line->amount->cents,
             'duplicate' => $row->duplicate,
             'dismissed' => $row->dismissed,
+            'recorded' => $row->recordedId !== null,
             'category' => $row->categoryId !== null ? $names[$row->categoryId] ?? null : null,
+            'card' => $row->payment !== null ? $cards[$row->payment->cardId] ?? null : null,
         ], $preview);
         $this->step = 'preview';
     }

@@ -289,7 +289,7 @@ jobs:
         run: |
           set -o pipefail
           ./dev.sh validate | tee validate.txt
-          grep -q 'Validação: 11/11 fluxos ok' validate.txt
+          grep -q 'Validação: 12/12 fluxos ok' validate.txt
           sleep 60   # a new minute: another validacao/<date> folder and a fresh login limit
 
       - name: dev.ps1 Validate passes again on the same database (a PC keeps its data)
@@ -297,7 +297,7 @@ jobs:
         run: |
           ./dev.ps1 Validate | Tee-Object validate-again.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -Quiet -SimpleMatch 'Validação: 11/11 fluxos ok' validate-again.txt)) { exit 1 }
+          if (-not (Select-String -Quiet -SimpleMatch 'Validação: 12/12 fluxos ok' validate-again.txt)) { exit 1 }
 
       - name: Each run left its report, and a failing flow makes the runner exit non-zero
         run: |

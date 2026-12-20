@@ -7,6 +7,7 @@ use App\Finance\AccountBalances;
 use App\Households\HouseholdAccess;
 use App\Households\HouseholdError;
 use App\Households\Households;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
 use App\Models\Household;
@@ -22,7 +23,7 @@ use Livewire\Component;
  */
 class HouseholdManager extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public string $name = '';
 

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { DEV_LOGIN, SHOTS_DIR, expectAccessibleScreens, expectFocusedError, selectByText, shot, signIn } from './helpers';
+import { DEV_LOGIN, SHOTS_DIR, expectAccessibleScreens, expectFocusedError, expectNoError, selectByText, shot, signIn } from './helpers';
 
 /**
  * The main flows of Meus Gastos against the Docker stack, as the development user
@@ -62,7 +62,11 @@ test('creates an account and records an expense, a transfer and an income', asyn
     await expectFocusedError(form.locator('#transaction-amount'), /Informe o valor/);
     await shot(page, '05-transaction-validation');
 
+    // The message goes away once the field is corrected, before the form is sent again.
     await form.getByLabel('Valor').fill('250,50');
+    await form.getByLabel('Valor').press('Tab');
+    await expectNoError(form.locator('#transaction-amount'), /Informe o valor/);
+    await expect(form.getByText(/Informe o valor/)).toBeHidden();
     await selectByText(form.getByLabel('Conta'), ACCOUNT);
     await selectByText(form.getByLabel('Categoria'), 'Mercado');
     await form.getByRole('button', { name: 'Salvar' }).click();
@@ -200,6 +204,8 @@ test('an expense is marked as the payment of a card invoice, and taken back', as
     await form.getByRole('button', { name: 'É pagamento de fatura' }).click();
     await expect(form.getByText('Escolha o cartão.')).toBeVisible();
     await selectByText(form.getByLabel('Pagou a fatura de um cartão?'), 'Cartão Roxo');
+    await expectNoError(form.getByLabel('Pagou a fatura de um cartão?'), 'Escolha o cartão.');
+    await expect(form.getByText('Escolha o cartão.')).toBeHidden();
     await shot(page, '30-mark-card-payment');
     await form.getByRole('button', { name: 'É pagamento de fatura' }).click();
     await expect(page.getByText(`${payment} agora é pagamento de fatura`)).toBeVisible();

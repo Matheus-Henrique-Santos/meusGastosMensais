@@ -3,6 +3,7 @@
 namespace App\Livewire\Categories;
 
 use App\Enums\CategoryKind;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\CategoryForm;
 use App\Models\Category;
@@ -18,7 +19,7 @@ use Livewire\Component;
  */
 class CategoryManager extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public CategoryForm $form;
 

@@ -4,6 +4,7 @@ namespace App\Livewire\Accounts;
 
 use App\Enums\AccountType;
 use App\Finance\AccountBalances;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\AccountForm;
 use App\Models\Account;
@@ -24,7 +25,7 @@ use Livewire\Component;
  */
 class AccountManager extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public AccountForm $form;
 

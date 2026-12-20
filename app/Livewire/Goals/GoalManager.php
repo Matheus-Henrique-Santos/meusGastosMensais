@@ -4,6 +4,7 @@ namespace App\Livewire\Goals;
 
 use App\Enums\AccountType;
 use App\Finance\GoalProgress;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\GoalForm;
 use App\Models\SavingsGoal;
@@ -24,7 +25,7 @@ use Livewire\Component;
  */
 class GoalManager extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public GoalForm $form;
 

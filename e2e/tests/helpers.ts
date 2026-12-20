@@ -50,6 +50,12 @@ export async function expectFocusedError(field: Locator, message: string | RegEx
     await expect(field).toHaveAccessibleDescription(message);
 }
 
+/** The field is no longer marked, or announced, as having this error (a hint it has stays). */
+export async function expectNoError(field: Locator, message: string | RegExp): Promise<void> {
+    await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(field).not.toHaveAccessibleDescription(message);
+}
+
 export async function signIn(page: Page, login = DEV_LOGIN.username, password = DEV_LOGIN.password): Promise<void> {
     await page.goto('/entrar');
     await page.getByLabel('E-mail ou usuário').fill(login);

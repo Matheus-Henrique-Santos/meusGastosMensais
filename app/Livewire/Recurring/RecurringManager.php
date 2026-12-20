@@ -3,6 +3,7 @@
 namespace App\Livewire\Recurring;
 
 use App\Finance\RecurringGenerator;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\RecurringForm;
 use App\Models\RecurringTransaction;
@@ -20,7 +21,7 @@ use Livewire\Component;
  */
 class RecurringManager extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public RecurringForm $form;
 

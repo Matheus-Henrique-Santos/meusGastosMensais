@@ -142,6 +142,42 @@ test('sets a budget, shows how much of it was spent and removes it', async ({ pa
     await expect(line).toHaveCount(0);
 });
 
+test('confirms a pending charge on the card invoice, on a phone too', async ({ page, browser }) => {
+    const charge = `Assinatura ${Date.now().toString().slice(-6)} (e2e)`;
+    await signIn(page);
+
+    await page.goto('/lancamentos');
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    const form = page.getByRole('dialog');
+    await form.getByText('Despesa', { exact: true }).click();
+    await form.getByLabel('Descrição').fill(charge);
+    await form.getByLabel('Valor').fill('29,90');
+    await selectByText(form.getByLabel('Conta'), 'Cartão Roxo');
+    await form.getByLabel(/Já foi pago/).uncheck();
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(form).toBeHidden();
+
+    await page.goto('/contas');
+    await page.locator('li', { hasText: 'Cartão Roxo' }).getByRole('link', { name: /fatura/i }).click();
+    const confirm = page.getByRole('button', { name: `Confirmar a cobrança de ${charge}` });
+    await expect(confirm).toBeVisible();
+    await expect(page.locator('[data-pending]')).toContainText('fora do total até você confirmar');
+    await shot(page, '24-card-invoice-pending');
+
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const phone = await context.newPage();
+    await signIn(phone);
+    await phone.goto(page.url());
+    await expect(phone.getByRole('button', { name: `Confirmar a cobrança de ${charge}` })).toBeVisible();
+    const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
+    await shot(phone, '25-mobile-card-invoice-pending');
+    await context.close();
+
+    await confirm.click();
+    await expect(confirm).toHaveCount(0);
+});
+
 test('the main screens open without errors', async ({ page }) => {
     await signIn(page);
 

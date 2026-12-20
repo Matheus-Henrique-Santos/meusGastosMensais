@@ -3,6 +3,7 @@
 namespace App\Livewire\Banking;
 
 use App\Banking\BankingManager;
+use App\Banking\BankSync;
 use App\Banking\ProviderUnavailable;
 use App\Enums\ConnectionStatus;
 use App\Jobs\SyncBankConnection;
@@ -65,7 +66,7 @@ class BankConnections extends Component
 
     public function link(int $linkId, string $accountId): void
     {
-        $link = BankAccountLink::query()->with('connection')->findOrFail($linkId);
+        $link = BankAccountLink::query()->with(['connection', 'account'])->findOrFail($linkId);
         Gate::authorize('update', $link->connection);
 
         if ($accountId === '') {
@@ -91,8 +92,22 @@ class BankConnections extends Component
             return;
         }
 
-        $link->account()->associate($account)->save();
-        $this->say("{$link->name} → {$account->name}. Os lançamentos chegam na próxima sincronização.");
+        // Another account starts from scratch: the next sync reads the whole first period again
+        // (BankSync::INITIAL_DAYS), instead of only what came after the last one.
+        $synced = $link->synced_through !== null;
+        $previous = $link->account;
+        $link->account()->associate($account);
+
+        if ($link->isDirty('account_id')) {
+            $link->synced_through = null;
+        }
+
+        $link->save();
+
+        $this->say("{$link->name} → {$account->name}. ".($synced && $link->synced_through === null
+            ? 'A próxima sincronização traz os últimos '.BankSync::INITIAL_DAYS.' dias.'
+                .($previous !== null ? " O que já tinha vindo continua em {$previous->name}: exclua lá o que não for dela." : '')
+            : 'Os lançamentos chegam na próxima sincronização.'));
     }
 
     public function sync(int $id): void

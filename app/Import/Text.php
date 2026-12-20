@@ -50,6 +50,18 @@ final class Text
         return trim((string) preg_replace('/\s+/', ' ', mb_strtolower(Str::ascii($description))));
     }
 
+    /**
+     * Whether a credit on a card statement is the person paying the invoice ("PAGAMENTO
+     * RECEBIDO", "Pgto debito conta") rather than a purchase given back.
+     */
+    public static function isInvoicePayment(string $description): bool
+    {
+        $text = self::normalize($description);
+
+        return preg_match('/\b(pagamento|pagto|pgto|pag)\b/', $text) === 1
+            && preg_match('/\b(estorno|cancelamento|devolucao|reembolso)\b/', $text) !== 1;
+    }
+
     public static function description(?string $value): string
     {
         $value = trim((string) preg_replace('/\s+/u', ' ', (string) $value));

@@ -6,6 +6,7 @@ use App\Enums\CategoryKind;
 use App\Enums\TransactionType;
 use App\Events\ExpensesRecorded;
 use App\Import\StatementLine;
+use App\Import\Text;
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\CreditCardInvoice;
@@ -99,6 +100,9 @@ class Ledger
      * Writes imported statement lines as paid income/expense entries of one account,
      * skipping any whose import key the account already has. Returns how many were written.
      *
+     * On a credit card, a payment read from the statement goes on the invoice it pays, not
+     * on the one open on its date.
+     *
      * @param  array<string, StatementLine>  $lines  keyed by import key
      * @param  array<string, int>  $categories  category id by import key (from the person's rules)
      */
@@ -114,6 +118,7 @@ class Ledger
 
         $now = now();
         $rows = [];
+        $payments = [];
         $owned = $user->categories()->whereKey(array_unique($categories))->get(['id', 'kind'])->keyBy('id');
         $cycle = $account->billingCycle();
         $invoices = [];
@@ -132,7 +137,7 @@ class Ledger
                 throw InvalidEntry::unknownCategory();
             }
 
-            $rows[] = [
+            $row = [
                 'user_id' => $user->id,
                 'account_id' => $account->id,
                 'category_id' => $category,
@@ -148,11 +153,22 @@ class Ledger
                 'created_at' => $now,
                 'updated_at' => $now,
             ];
+
+            if ($cycle !== null && ! $line->amount->isNegative() && Text::isInvoicePayment($line->description)) {
+                $payments[] = $row;
+            } else {
+                $rows[] = $row;
+            }
         }
 
         $written = 0;
 
         foreach (array_chunk($rows, 500) as $chunk) {
+            $written += Transaction::query()->insertOrIgnore($chunk);
+        }
+
+        // After the purchases, which may be in the same file as what paid for them.
+        foreach (array_chunk($this->assignPayments($account, $payments), 500) as $chunk) {
             $written += Transaction::query()->insertOrIgnore($chunk);
         }
 
@@ -164,6 +180,52 @@ class Ledger
         }
 
         return $written;
+    }
+
+    /**
+     * Points each imported payment at the oldest invoice closed by its date that still has
+     * something to pay, as paymentInvoice() does for payments typed in. One that finds
+     * none (the statement before it was never imported) stays on the invoice of its date.
+     *
+     * @param  list<array<string, mixed>>  $payments  rows ready to insert
+     * @return list<array<string, mixed>>
+     */
+    private function assignPayments(Account $card, array $payments): array
+    {
+        if ($payments === []) {
+            return [];
+        }
+
+        usort($payments, fn (array $a, array $b): int => $a['occurred_on'] <=> $b['occurred_on']);
+
+        $owing = [];
+
+        foreach (InvoiceSummary::forCard($card) as $summary) {
+            $owing[] = [$summary->invoice->id, $summary->invoice->closing_on->toDateString(), $summary->remaining()->cents];
+        }
+
+        foreach ($payments as $i => $payment) {
+            $left = (int) $payment['amount'];
+            $paying = false;
+
+            foreach ($owing as $n => [$invoice, $closing, $remaining]) {
+                if (! $paying && ($remaining === 0 || $closing > $payment['occurred_on'])) {
+                    continue;
+                }
+
+                if (! $paying) {
+                    $payments[$i]['invoice_id'] = $invoice;
+                    $paying = true;
+                }
+
+                // Paying more than it owed is credit for the next ones.
+                $used = min($left, $remaining);
+                $owing[$n][2] -= $used;
+                $left -= $used;
+            }
+        }
+
+        return $payments;
     }
 
     /**

@@ -19,3 +19,19 @@ it('tells an invoice payment from a purchase given back', function (string $desc
     ['Estorno de pagamento', false],
     ['Devolução Loja X', false],
 ]);
+
+it('reads the description of a card payment in a bank account only as a hint', function (string $description, bool $mentions) {
+    expect(Text::mentionsCardPayment($description))->toBe($mentions);
+})->with([
+    ['PAGTO FATURA CARTAO', true],
+    ['Pagamento cartão de crédito', true],
+    ['DEB AUT 1234', true],
+    ['COMPRA CARTAO DEBITO PADARIA', false],
+    ['ANUIDADE CARTAO', false],
+    ['PIX JOAO', false],
+]);
+
+it('keeps only the words that tell one card from another', function () {
+    expect(Text::words('Cartão de Crédito Nubank'))->toBe(['nubank'])
+        ->and(Text::words('PGTO FATURA ITAÚ C6 *8841'))->toBe(['itau', 'c6', '8841']);
+});

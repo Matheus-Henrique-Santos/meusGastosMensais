@@ -6,6 +6,7 @@ use App\Enums\AccountType;
 use App\Enums\CategoryKind;
 use App\Enums\TransactionType;
 use App\Events\ExpensesRecorded;
+use App\Import\CardPayments;
 use App\Import\StatementLine;
 use App\Import\Text;
 use App\Models\Account;
@@ -104,10 +105,15 @@ class Ledger
      * On a credit card, a payment read from the statement goes on the invoice it pays, not
      * on the one open on its date.
      *
+     * A line that paid a card invoice ($cards) is written as a transfer to that card. The
+     * other way round, a payment in the card's statement takes along the expense that an
+     * earlier import of the bank account left without a card.
+     *
      * @param  array<string, StatementLine>  $lines  keyed by import key
      * @param  array<string, int>  $categories  category id by import key (from the person's rules)
+     * @param  array<string, int>  $cards  credit card id by import key (see CardPayments)
      */
-    public function import(User $user, Account $account, ImportBatch $batch, array $lines, array $categories = []): int
+    public function import(User $user, Account $account, ImportBatch $batch, array $lines, array $categories = [], array $cards = []): int
     {
         if ($account->user_id !== $user->id) {
             throw InvalidEntry::unknownAccount();
@@ -120,6 +126,7 @@ class Ledger
         $now = now();
         $rows = [];
         $payments = [];
+        $toCards = [];
         $owned = $user->categories()->whereKey(array_unique($categories))->get(['id', 'kind'])->keyBy('id');
         $cycle = $account->billingCycle();
         $invoices = [];
@@ -156,7 +163,9 @@ class Ledger
                 'updated_at' => $now,
             ];
 
-            if ($cycle !== null && $row['invoice_payment']) {
+            if (isset($cards[$key])) {
+                $toCards[] = [$row, $line, $this->account($user, $cards[$key], 'toAccountId', null)];
+            } elseif ($cycle !== null && $row['invoice_payment']) {
                 $payments[] = $row;
             } else {
                 $rows[] = $row;
@@ -174,6 +183,16 @@ class Ledger
             $written += Transaction::query()->insertOrIgnore($chunk);
         }
 
+        foreach ($payments as $payment) {
+            $this->joinExpense($account, $lines[$payment['import_key']], $payment['import_key']);
+        }
+
+        usort($toCards, fn (array $a, array $b): int => $a[0]['occurred_on'] <=> $b[0]['occurred_on']);
+
+        foreach ($toCards as [$row, $line, $card]) {
+            $written += $this->importCardPayment($user, $row, $line, $card);
+        }
+
         if ($written > 0) {
             $this->expensesRecorded($user->id, array_map(
                 fn (StatementLine $line): CarbonImmutable => $line->date,
@@ -182,6 +201,106 @@ class Ledger
         }
 
         return $written;
+    }
+
+    /**
+     * Writes a statement line as the transfer that paid a card invoice. When the payment is
+     * already on the card, read from its own statement, the two become one transfer.
+     *
+     * @param  array<string, mixed>  $row  the line, ready to insert as an expense
+     */
+    private function importCardPayment(User $user, array $row, StatementLine $line, Account $card): int
+    {
+        $transferId = (string) Str::uuid();
+
+        // The unique index has the last word here too: imported meanwhile, nothing to pair.
+        if (Transaction::query()->insertOrIgnore([['type' => TransactionType::Transfer->value, 'category_id' => null, 'transfer_id' => $transferId] + $row]) === 0) {
+            return 0;
+        }
+
+        $credit = CardPayments::near(Transaction::query(), $line)
+            ->where('account_id', $card->id)
+            ->where('type', TransactionType::Income)
+            ->where('invoice_payment', true)
+            ->where('paid', true)
+            ->where('amount', -$line->amount->cents)
+            ->orderBy('occurred_on')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first();
+
+        if ($credit !== null) {
+            $this->becomeLeg($credit, $transferId);
+
+            return 1;
+        }
+
+        $entry = new Entry(
+            type: TransactionType::Transfer,
+            amount: $line->amount->negate(),
+            occurredOn: $line->date,
+            description: (string) $row['description'],
+            accountId: (int) $row['account_id'],
+            toAccountId: $card->id,
+        );
+        $leg = new Transaction;
+        $this->writeLeg($leg, $user, $card, $entry->amount, $entry, $transferId, $this->paymentInvoice($card, $entry, $leg));
+
+        return 1;
+    }
+
+    /**
+     * The bank account was imported before the card: the payment is there as an expense. Now
+     * that the card confirms it, both become one transfer. Nothing happens when two expenses
+     * could be the one, or when the description does not speak of a card.
+     */
+    private function joinExpense(Account $card, StatementLine $line, string $key): void
+    {
+        $credit = Transaction::query()->where('account_id', $card->id)->where('import_key', $key)->whereNull('transfer_id')->first();
+
+        if ($credit === null) {
+            return;
+        }
+
+        $expenses = CardPayments::near(Transaction::query(), $line)
+            ->where('user_id', $card->user_id)
+            ->where('type', TransactionType::Expense)
+            ->where('paid', true)
+            ->where('amount', -$line->amount->cents)
+            // Typed in by hand, it is what the person says it is.
+            ->whereNotNull('import_key')
+            ->whereHas('account', fn ($query) => $query->where('type', '!=', AccountType::CreditCard))
+            ->lockForUpdate()
+            ->get()
+            ->filter(fn (Transaction $expense): bool => Text::mentionsCardPayment($expense->description));
+
+        if ($expenses->count() !== 1) {
+            return;
+        }
+
+        $transferId = (string) Str::uuid();
+        $this->becomeLeg($expenses->firstOrFail(), $transferId);
+        $this->becomeLeg($credit, $transferId);
+    }
+
+    /** An imported entry becomes one side of a transfer, on the invoice it already paid. */
+    private function becomeLeg(Transaction $transaction, string $transferId): void
+    {
+        $transaction->category()->dissociate();
+        $transaction->forceFill(['type' => TransactionType::Transfer, 'transfer_id' => $transferId, 'invoice_payment' => false])->save();
+    }
+
+    /**
+     * A payment the person recorded shows up in the statement: it takes the line's import
+     * key, so that this line is never imported again.
+     */
+    public function confirmPayment(Account $account, int $legId, ImportBatch $batch, string $key): void
+    {
+        Transaction::query()
+            ->whereKey($legId)
+            ->where('account_id', $account->id)
+            ->whereNull('import_key')
+            ->update(['import_key' => $key, 'import_batch_id' => $batch->id]);
     }
 
     /**
@@ -258,6 +377,7 @@ class Ledger
                 'description' => $recurring->description,
                 'paid' => false,
                 'recurring_id' => $recurring->id,
+                'invoice_payment' => $this->paysInvoice($account, $recurring->type, $recurring->description),
                 'invoice_id' => $cycle === null ? null : $this->invoice($account, $cycle, $cycle->invoiceMonthFor($date))->id,
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -494,17 +614,16 @@ class Ledger
         }
 
         DB::transaction(function () use ($transaction): void {
+            $entries = fn () => $transaction->transfer_id !== null
+                ? Transaction::query()->where('transfer_id', $transaction->transfer_id)
+                : Transaction::query()->whereKey($transaction->id);
+
             // Deleted is deleted: the next sync or statement would bring an imported entry back.
-            if ($transaction->import_key !== null) {
-                DB::table('dismissed_imports')->insertOrIgnore([
-                    'account_id' => $transaction->account_id,
-                    'import_key' => $transaction->import_key,
-                ]);
+            foreach ($entries()->whereNotNull('import_key')->get(['account_id', 'import_key']) as $imported) {
+                DB::table('dismissed_imports')->insertOrIgnore($imported->only('account_id', 'import_key'));
             }
 
-            $transaction->transfer_id !== null
-                ? Transaction::query()->where('transfer_id', $transaction->transfer_id)->delete()
-                : $transaction->delete();
+            $entries()->delete();
         });
     }
 

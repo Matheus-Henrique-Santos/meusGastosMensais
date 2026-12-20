@@ -1,0 +1,212 @@
+<?php
+
+use App\Enums\TransactionType;
+use App\Finance\Dashboard\DashboardReport;
+use App\Finance\Entry;
+use App\Finance\InvoiceStatus;
+use App\Finance\InvoiceSummary;
+use App\Finance\Ledger;
+use App\Import\StatementImporter;
+use App\Import\StatementLine;
+use App\Livewire\Imports\ImportStatement;
+use App\Livewire\Transactions\TransactionList;
+use App\Models\Account;
+use App\Models\CategorizationRule;
+use App\Models\Category;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Support\Money;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\UploadedFile;
+use Livewire\Livewire;
+
+/*
+| The same money must not count twice: as purchases on the card and as "PAGTO FATURA" in the
+| statement of the bank account. Every path ends in one transfer, whatever came first.
+*/
+
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-20 10:00'));
+    $this->user = User::factory()->create();
+    $this->checking = Account::factory()->for($this->user)->create(['name' => 'Corrente']);
+    $this->card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10)->create(['name' => 'Cartão Roxo']);
+    $this->importer = app(StatementImporter::class);
+
+    // On the invoice of December, closed on 03/12.
+    chargeCard($this->card, '1.500,00', '2026-11-20');
+});
+
+function chargeCard(Account $card, string $amount, string $date): void
+{
+    app(Ledger::class)->save($card->user, new Entry(
+        type: TransactionType::Expense,
+        amount: Money::parse($amount),
+        occurredOn: CarbonImmutable::parse($date),
+        description: 'Compra',
+        accountId: $card->id,
+    ));
+}
+
+/**
+ * @param  list<array{0: string, 1: string, 2: string}>  $lines  date, amount, description
+ */
+function importLines(Account $account, array $lines): int
+{
+    return app(StatementImporter::class)->import(
+        $account->user,
+        $account,
+        array_map(fn (array $line) => new StatementLine(CarbonImmutable::parse($line[0]), Money::parse($line[1]), $line[2]), $lines),
+        'extrato.csv',
+        'csv',
+    )->imported_count;
+}
+
+/** Status of the card's invoices, by month. */
+function invoiceStatuses(Account $card): array
+{
+    return collect(InvoiceSummary::forCard($card))
+        ->mapWithKeys(fn (InvoiceSummary $summary) => [$summary->invoice->reference_month->format('Y-m') => $summary->status()])
+        ->all();
+}
+
+function expectOneTransfer(Account $from, Account $card, int $cents): void
+{
+    $legs = Transaction::query()->where('type', TransactionType::Transfer)->orderBy('amount')->get();
+
+    expect($legs->map(fn (Transaction $leg) => [$leg->account_id, $leg->amount->cents])->all())->toBe([[$from->id, -$cents], [$card->id, $cents]])
+        ->and($legs[0]->transfer_id)->toBe($legs[1]->transfer_id)
+        ->and(Transaction::query()->where('account_id', $card->id)->where('type', TransactionType::Income)->count())->toBe(0)
+        ->and(app(DashboardReport::class)->for($from->user)->expenses->cents)->toBe(0);
+}
+
+it('writes the line that paid the invoice as a transfer to the card', function () {
+    $imported = importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO'], ['2026-12-11', '-80,00', 'Mercado']]);
+
+    expect($imported)->toBe(2)
+        ->and(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Paid])
+        ->and(app(DashboardReport::class)->for($this->user)->expenses->cents)->toBe(8000);
+
+    // The same statement again, and the one of the card, bring nothing new.
+    expect(importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO'], ['2026-12-11', '-80,00', 'Mercado']]))->toBe(0)
+        ->and(importLines($this->card, [['2026-12-11', '1500,00', 'PAGAMENTO RECEBIDO']]))->toBe(0);
+
+    Transaction::query()->where('description', 'Mercado')->delete();
+    expectOneTransfer($this->checking, $this->card, 150000);
+});
+
+it('joins the payment that came first in the statement of the card', function () {
+    importLines($this->card, [['2026-12-11', '1500,00', 'PAGAMENTO RECEBIDO']]);
+
+    expect(importLines($this->checking, [['2026-12-10', '-1500,00', 'DEB AUT FATURA']]))->toBe(1)
+        ->and(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Paid]);
+    expectOneTransfer($this->checking, $this->card, 150000);
+});
+
+it('joins the expense of the bank account when the card is imported later', function () {
+    // Nothing on this card yet, so nothing tells what the payment was.
+    $other = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Azul']);
+    importLines($this->checking, [['2026-12-10', '-700,00', 'PAGTO FATURA CARTAO AZUL']]);
+    expect(Transaction::query()->where('account_id', $this->checking->id)->sole()->type)->toBe(TransactionType::Expense);
+
+    importLines($other, [['2026-11-20', '-700,00', 'Loja'], ['2026-12-10', '700,00', 'PAGAMENTO RECEBIDO']]);
+
+    expectOneTransfer($this->checking, $other, 70000);
+    expect(invoiceStatuses($other))->toBe(['2026-12' => InvoiceStatus::Paid]);
+});
+
+it('recognises a payment already recorded by the person, on both sides', function () {
+    $paid = app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Transfer,
+        amount: Money::parse('1.500,00'),
+        occurredOn: CarbonImmutable::parse('2026-12-09'),
+        description: 'Paguei o cartão',
+        accountId: $this->checking->id,
+        toAccountId: $this->card->id,
+    ));
+
+    expect(importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO']]))->toBe(0)
+        ->and(importLines($this->card, [['2026-12-11', '1500,00', 'PAGAMENTO RECEBIDO']]))->toBe(0);
+    expectOneTransfer($this->checking, $this->card, 150000);
+
+    // Deleted, neither statement brings it back.
+    app(Ledger::class)->delete($paid->fresh());
+
+    expect(importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO']]))->toBe(0)
+        ->and(importLines($this->card, [['2026-12-11', '1500,00', 'PAGAMENTO RECEBIDO']]))->toBe(0)
+        ->and(Transaction::query()->where('type', TransactionType::Transfer)->count())->toBe(0);
+});
+
+it('keeps as an expense what no card confirms', function (string $date, string $amount, string $description) {
+    importLines($this->checking, [[$date, $amount, $description]]);
+
+    expect(Transaction::query()->where('account_id', $this->checking->id)->sole()->type)->toBe(TransactionType::Expense)
+        ->and(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Overdue]);
+})->with([
+    'a phone bill' => ['2026-12-10', '-120,00', 'PAGTO FATURA TELEFONE'],
+    'more than the card owes' => ['2026-12-10', '-1800,00', 'PAGTO FATURA CARTAO ROXO'],
+    'part of it, without naming the card' => ['2026-12-10', '-500,00', 'PAGTO FATURA CARTAO'],
+    'before the invoice closed' => ['2026-12-01', '-1500,00', 'PAGTO FATURA CARTAO'],
+    'the same amount in a debit card purchase' => ['2026-12-10', '-1500,00', 'COMPRA CARTAO LOJA'],
+    'the same amount in something else' => ['2026-12-10', '-1500,00', 'PIX JOAO'],
+]);
+
+it('accepts part of the invoice when the statement names the card', function () {
+    importLines($this->checking, [['2026-12-10', '-500,00', 'PAGTO FATURA CARTAO ROXO']]);
+
+    $summary = InvoiceSummary::forCard($this->card)[0];
+    expect([$summary->paid->cents, $summary->remaining()->cents])->toBe([50000, 100000]);
+});
+
+it('does not guess between two cards that owe the same, unless the statement names one', function () {
+    $other = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10)->create(['name' => 'Cartão Azul']);
+    chargeCard($other, '1.500,00', '2026-11-20');
+
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO']]);
+    expect(Transaction::query()->where('type', TransactionType::Transfer)->count())->toBe(0);
+
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA AZUL']]);
+    expect(invoiceStatuses($other))->toBe(['2026-12' => InvoiceStatus::Paid])
+        ->and(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Overdue]);
+});
+
+it('pays two invoices with two payments of the same statement', function () {
+    chargeCard($this->card, '400,00', '2026-10-20');
+
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO'], ['2026-11-09', '-400,00', 'PAGTO FATURA CARTAO']]);
+
+    expect(invoiceStatuses($this->card))->toBe(['2026-11' => InvoiceStatus::Paid, '2026-12' => InvoiceStatus::Paid]);
+});
+
+it('never touches the cards of someone else', function () {
+    $stranger = User::factory()->create();
+    $account = Account::factory()->for($stranger)->create();
+
+    importLines($account, [['2026-12-10', '-1500,00', 'PAGTO FATURA CARTAO ROXO']]);
+
+    expect(Transaction::query()->where('account_id', $account->id)->sole()->type)->toBe(TransactionType::Expense)
+        ->and(invoiceStatuses($this->card))->toBe(['2026-12' => InvoiceStatus::Overdue]);
+});
+
+it('shows in the preview what will become of each payment, rules included', function () {
+    $bills = Category::factory()->for($this->user)->create(['name' => 'Contas fixas']);
+    CategorizationRule::factory()->for($this->user)->for($bills)->create(['contains' => 'fatura']);
+
+    $preview = fn () => Livewire::actingAs($this->user)->test(ImportStatement::class)
+        ->set('accountId', (string) $this->checking->id)
+        ->set('file', UploadedFile::fake()->createWithContent('extrato.csv', "Data;Histórico;Valor\n10/12/2026;PAGTO FATURA CARTAO;-1500,00\n11/12/2026;Fatura telefone;-120,00"))
+        ->call('analyze')
+        ->assertHasNoErrors();
+
+    $preview()
+        ->assertSee('Fatura de Cartão Roxo')
+        ->assertSee('Pagamento de fatura entra como transferência para o cartão')
+        ->assertSee('Contas fixas')
+        ->call('confirm')
+        ->assertSet('notice', '2 lançamentos importados em Corrente.');
+
+    Livewire::test(TransactionList::class)
+        ->assertViewHas('summary', fn ($summary) => $summary->expenses->cents === -12000);
+
+    Transaction::query()->where('type', TransactionType::Transfer)->update(['import_key' => null]);
+    $preview()->assertSee('Já lançado')->assertSee('Já importado');
+});

@@ -11,6 +11,12 @@ use Illuminate\Support\Str;
  */
 final class Text
 {
+    /** Words of statements and card names that say nothing about which card it is. */
+    private const COMMON_WORDS = [
+        'aut', 'automatico', 'banco', 'card', 'cartao', 'cartoes', 'conta', 'credito', 'da', 'de', 'deb', 'debito',
+        'do', 'em', 'fatura', 'faturas', 'int', 'meu', 'pag', 'pagamento', 'pagto', 'pgto', 'ref',
+    ];
+
     public static function toUtf8(string $content): string
     {
         $content = preg_replace('/^\xEF\xBB\xBF/', '', $content) ?? $content;
@@ -61,6 +67,33 @@ final class Text
 
         return preg_match('/\b(pagamentos?|pagto|pgto|pag(?!\s*\*)|deb(ito)? (automatico|aut)|fatura (paga|quitada))\b/', $text) === 1
             && preg_match('/\b(estorno|est|cancelamento|devolucao|reembolso)\b/', $text) !== 1;
+    }
+
+    /**
+     * Whether money leaving a bank account reads like a card invoice being paid. Only a hint
+     * (a phone bill is a "fatura" too): see CardPayments for what confirms it.
+     */
+    public static function mentionsCardPayment(string $description): bool
+    {
+        $text = self::normalize($description);
+
+        return preg_match('/\b(faturas?|cartao|cartoes|card|deb(ito)? (automatico|aut))\b/', $text) === 1
+            && preg_match('/\b(compra|anuidade|tarifa|saque|seguro|estorno|cancelamento|devolucao|reembolso)\b/', $text) !== 1;
+    }
+
+    /**
+     * The words that tell one card from another: "Cartão de Crédito Nubank" is "nubank".
+     *
+     * @return list<string>
+     */
+    public static function words(string $text): array
+    {
+        $words = preg_split('/[^a-z0-9]+/', self::normalize($text), flags: PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return array_values(array_filter(
+            array_unique($words),
+            fn (string $word): bool => strlen($word) > 1 && ! in_array($word, self::COMMON_WORDS, true),
+        ));
     }
 
     public static function description(?string $value): string

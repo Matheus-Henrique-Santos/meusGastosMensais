@@ -27,6 +27,7 @@ class RegisteredUserController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
 
-        return to_route('dashboard')->with('status', 'Conta criada! Bem-vindo ao Meus Gastos.');
+        // Someone who came from an invitation signs up in the middle of accepting it.
+        return redirect()->intended(route('dashboard'))->with('status', 'Conta criada! Bem-vindo ao Meus Gastos.');
     }
 }

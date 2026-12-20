@@ -105,6 +105,7 @@ flowchart LR
 - **API com as mesmas regras do app.** Os controllers só traduzem HTTP: lançamentos criados pela API passam pelo `Ledger` e o acesso pelas mesmas Policies (dado de outra pessoa é 404, leitor da família recebe 403). Sessão do navegador nunca autentica a API (`sanctum.guard` vazio); o segredo do token é mostrado uma vez, guardado como hash e tem prefixo `mg_` para scanners de segredo; limite de 60 requisições por minuto por token. Um teste compara as rotas `/api/v1` com o `openapi.json` (caminho, método e permissão exigida), então a documentação não fica para trás.
 - **Datas no fuso de quem usa.** Lançamentos são datas de calendário no Brasil; "hoje" e "este mês" seguem `America/Sao_Paulo`.
 - **Eloquent estrito fora de produção.** Lazy loading, atributos inexistentes e campos descartados em silêncio quebram o teste em vez de virarem bug em produção.
+- **Senha esquecida sem pistas.** "Esqueci minha senha" responde o mesmo para um e-mail sem conta, e a busca fica na fila, para o tempo de resposta também não contar. O link vale 60 minutos, funciona uma vez e vai criptografado na fila. Senha nova (pelo link ou em `/perfil/senha`, que pede a atual) desconecta os outros aparelhos e gera um aviso por e-mail; os tokens de API continuam valendo e são revogados um a um. Na stack local, o login `Matheus` volta à senha `123` sempre que o app reinicia.
 - **Autenticação própria e enxuta.** Cadastro e login com Form Requests, senha com letras e números (máx. 72 bytes, limite do bcrypt), sessão regenerada no login e invalidada no logout, bloqueio por e-mail + IP após 5 tentativas e limite de cadastros por visitante.
 
 ## Rodar localmente
@@ -166,7 +167,7 @@ Dentro do container, `localhost` é o próprio container. Por isso o endereço p
 
 ### Validar no seu PC
 
-Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, cobrança pendente confirmada na fatura do cartão (também no celular), as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo (inclusive só com o teclado).
+Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), senha esquecida e trocada (com o outro navegador desconectado), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, cobrança pendente confirmada na fatura do cartão (também no celular), as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo (inclusive só com o teclado).
 
 ```bash
 ./dev.sh validate          # WSL / Linux
@@ -181,7 +182,7 @@ Precisa, além do Docker, do **Node.js 20+** (Windows: `winget install OpenJS.No
 Ao final aparece o resumo e onde está o resultado, numa pasta nova por execução (fora do Git):
 
 ```text
-Validação: 12/12 fluxos ok · 2 pulados (pedem o notifica-api)
+Validação: 13/13 fluxos ok · 2 pulados (pedem o notifica-api)
 Relatório: validacao/2026-12-17_2110/relatorio/index.html
 Prints:    validacao/2026-12-17_2110/screenshots
 ```

@@ -9,6 +9,7 @@ use App\Finance\Entry;
 use App\Finance\InvalidEntry;
 use App\Finance\Ledger;
 use App\Households\HouseholdAccess;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
 use App\Models\Category;
@@ -32,7 +33,7 @@ use Livewire\Component;
  */
 class SharedAccount extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     #[Locked]
     public int $accountId;

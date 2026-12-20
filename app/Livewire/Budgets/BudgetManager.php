@@ -7,6 +7,7 @@ use App\Enums\CategoryKind;
 use App\Finance\BudgetLine;
 use App\Finance\BudgetMonitor;
 use App\Finance\BudgetReport;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\BudgetForm;
 use App\Models\Budget;
@@ -25,7 +26,7 @@ use Livewire\Component;
  */
 class BudgetManager extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public BudgetForm $form;
 

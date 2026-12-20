@@ -89,4 +89,9 @@
     .field-error {
         @apply mt-1.5 text-sm text-expense-600;
     }
+
+    /* Corrected in the browser (resources/js/form-errors.js); the space stays so nothing jumps. */
+    .field-error[data-corrected] {
+        @apply invisible;
+    }
 }

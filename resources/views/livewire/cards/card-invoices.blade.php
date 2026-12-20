@@ -63,6 +63,9 @@
                             ]) data-status>{{ $status->label() }}</span>
                         </div>
                         <p class="mt-1 text-sm text-ink-500">Fecha em {{ $selected->invoice->closing_on->format('d/m/Y') }} · vence em {{ $selected->invoice->due_on->format('d/m/Y') }}</p>
+                        @unless ($selected->pending->isZero())
+                            <p class="mt-1 text-sm text-pending-700" data-pending>Mais {{ $selected->pending->format() }} previstos, fora do total até você confirmar a cobrança</p>
+                        @endunless
                         @unless ($selected->carried->isZero())
                             <p class="mt-1 text-sm text-income-700" data-carried>Crédito de {{ $selected->carried->format() }} trazido da fatura anterior</p>
                         @endunless
@@ -88,11 +91,14 @@
                             <span class="w-14 shrink-0 text-ink-500 tabular-nums">{{ $item->occurred_on->format('d/m') }}</span>
                             <div class="min-w-0 flex-1">
                                 <p class="truncate font-medium text-ink-900">{{ $item->description }}</p>
-                                <p class="truncate text-xs text-ink-500">{{ $item->isTransfer() ? 'Pagamento' : ($item->category?->name ?? 'Sem categoria') }}</p>
+                                <p class="truncate text-xs text-ink-500">{{ $item->isTransfer() ? 'Pagamento' : ($item->category?->name ?? 'Sem categoria') }}{{ $item->paid ? '' : ' · pendente' }}</p>
                             </div>
                             <span @class(['shrink-0 font-semibold tabular-nums', 'text-income-600' => ! $item->amount->isNegative(), 'text-ink-900' => $item->amount->isNegative()])>
                                 {{ $item->amount->negate()->format() }}
                             </span>
+                            @unless ($item->paid || $item->isTransfer())
+                                <x-button variant="secondary" wire:click="confirm({{ $item->id }})" wire:loading.attr="disabled" :aria-label="'Confirmar a cobrança de '.$item->description">Confirmar</x-button>
+                            @endunless
                         </li>
                     @empty
                         <li class="px-5 py-10 text-center text-sm text-ink-500">Nada nesta fatura.</li>

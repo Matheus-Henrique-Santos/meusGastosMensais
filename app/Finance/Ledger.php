@@ -299,8 +299,13 @@ class Ledger
         $card = $this->account($user, $entry->accountId, 'accountId', null);
         $cycle = $card->billingCycle() ?? throw InvalidEntry::notACreditCard();
         $category = $this->category($user, $entry);
+        $key = $entry->submissionKey;
 
-        return DB::transaction(function () use ($user, $entry, $installments, $card, $cycle, $category): array {
+        if ($key !== null && ($submitted = $this->submitted($user, $key)) !== null) {
+            return $this->purchaseOf($submitted);
+        }
+
+        $write = fn (): array => DB::transaction(function () use ($user, $entry, $installments, $card, $cycle, $category, $key): array {
             $group = $installments > 1 ? (string) Str::uuid() : null;
             $share = intdiv($entry->amount->cents, $installments);
             $firstInvoice = $cycle->invoiceMonthFor($entry->occurredOn);
@@ -320,6 +325,8 @@ class Ledger
                 $transaction->category()->associate($category);
                 $transaction->invoice()->associate($this->invoice($card, $cycle, $firstInvoice->addMonthsNoOverflow($n - 1)));
                 $transaction->forceFill([
+                    // One per purchase: the unique index refuses the same form sent twice.
+                    'submission_key' => $n === 1 ? $key : null,
                     'installment_group' => $group,
                     'installment_number' => $group !== null ? $n : null,
                     'installment_count' => $group !== null ? $installments : null,
@@ -339,6 +346,30 @@ class Ledger
 
             return $written;
         });
+
+        try {
+            return $write();
+        } catch (UniqueConstraintViolationException $e) {
+            // The same form sent twice at once: the other request recorded it.
+            $submitted = $key !== null ? $this->submitted($user, $key) : null;
+
+            return $submitted !== null ? $this->purchaseOf($submitted) : throw $e;
+        }
+    }
+
+    /**
+     * Every instalment of the purchase a transaction belongs to, in order.
+     *
+     * @return list<Transaction>
+     */
+    private function purchaseOf(Transaction $transaction): array
+    {
+        return $transaction->installment_group === null ? [$transaction] : array_values(Transaction::query()
+            ->where('user_id', $transaction->user_id)
+            ->where('installment_group', $transaction->installment_group)
+            ->orderBy('installment_number')
+            ->get()
+            ->all());
     }
 
     /**

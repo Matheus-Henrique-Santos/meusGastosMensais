@@ -90,6 +90,33 @@ it('offers instalments only for new expenses on a configured card and creates th
         ->assertHasErrors(['form.installments' => 'Escolha de 1 a 48 parcelas.']);
 });
 
+it('records a purchase in instalments once when the form is sent twice', function () {
+    $component = Livewire::actingAs($this->user)->test(TransactionList::class)->call('create');
+    $key = $component->get('form.submissionKey');
+
+    $send = fn (string $submission) => $component
+        ->set('form.type', 'expense')
+        ->set('form.accountId', (string) $this->card->id)
+        ->set('form.description', 'Geladeira')
+        ->set('form.amount', '900,00')
+        ->set('form.installments', '3')
+        ->set('form.submissionKey', $submission)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    // Double click: the second request carries the same form (and key) as the first.
+    $send($key);
+    $send($key)->assertSet('notice', 'Lançamento criado: Geladeira (1/3).');
+
+    expect(Transaction::query()->count())->toBe(3);
+
+    // The same purchase made again on purpose is another one.
+    $component->call('create');
+    $send($component->get('form.submissionKey'));
+
+    expect(Transaction::query()->count())->toBe(6);
+});
+
 it('refunds a purchase from the list instead of editing or deleting one instalment', function () {
     cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3); // Dec (closed), Jan, Feb
 

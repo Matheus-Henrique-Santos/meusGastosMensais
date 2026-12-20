@@ -225,6 +225,31 @@ it('pays the right invoices when the statements come newest first', function () 
         ->and(Transaction::query()->where('account_id', $this->checking->id)->where('type', TransactionType::Expense)->count())->toBe(0);
 });
 
+it('pays invoices of the same amount each with its own payment, newest first', function (bool $oneFile) {
+    $card = Account::factory()->for($this->user)->creditCard(closingDay: 3, dueDay: 10)->create(['name' => 'Cartão Azul']);
+    chargeCard($card, '55,90', '2026-10-20');
+    chargeCard($card, '55,90', '2026-11-20');
+    $lines = [['2026-12-10', '-55,90', 'PAGTO FATURA CARTAO'], ['2026-11-09', '-55,90', 'PAGTO FATURA CARTAO']];
+
+    foreach ($oneFile ? [$lines] : array_chunk($lines, 1) as $file) {
+        importLines($this->checking, $file);
+    }
+
+    expect(invoiceStatuses($card))->toBe(['2026-11' => InvoiceStatus::Paid, '2026-12' => InvoiceStatus::Paid]);
+})->with(['in one file' => true, 'in two files' => false]);
+
+it('prefers the expense that speaks of a card to a bill of the same amount', function () {
+    // Someone with a single card.
+    $user = User::factory()->create();
+    $checking = Account::factory()->for($user)->create();
+    $card = Account::factory()->for($user)->creditCard()->create(['name' => 'Cartão Azul']);
+    importLines($checking, [['2026-12-10', '-500,00', 'PAGTO CARTAO'], ['2026-12-11', '-500,00', 'DEB AUT ENERGIA']]);
+
+    importLines($card, [['2026-12-11', '500,00', 'PAGAMENTO RECEBIDO']]);
+
+    expect(Transaction::query()->where('account_id', $checking->id)->where('type', TransactionType::Expense)->sole()->description)->toBe('DEB AUT ENERGIA');
+});
+
 it('joins each card with the expense that names it', function () {
     $blue = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Azul']);
     $green = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Verde']);

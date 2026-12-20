@@ -137,7 +137,11 @@ final class CardPayments
             }
         }
 
-        return $candidates->sortBy(fn (Transaction $expense): float => abs($line->date->diffInDays($expense->occurred_on)))->first();
+        // Speaking of a card weighs more than the date: the power bill may be a direct debit too.
+        return $candidates->sortBy([
+            fn (Transaction $a, Transaction $b): int => Text::mentionsCard($b->description) <=> Text::mentionsCard($a->description),
+            fn (Transaction $a, Transaction $b): int => abs($line->date->diffInDays($a->occurred_on)) <=> abs($line->date->diffInDays($b->occurred_on)),
+        ])->first();
     }
 
     /**
@@ -176,7 +180,8 @@ final class CardPayments
 
         $closed = array_filter($card['owed'], fn (array $owed): bool => $owed[1] > 0 && $owed[0] <= $line->date->toDateString());
 
-        foreach ($closed as $i => [, $owed, $invoice]) {
+        // Newest first: a subscription makes invoices of the same amount, each paid when it closed.
+        foreach (array_reverse($closed, true) as $i => [, $owed, $invoice]) {
             if ($owed === $cents) {
                 $card['owed'][$i][1] = 0;
 

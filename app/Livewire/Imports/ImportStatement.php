@@ -11,6 +11,7 @@ use App\Import\StatementImporter;
 use App\Import\StatementLine;
 use App\Import\StatementParseError;
 use App\Import\StatementReader;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
 use App\Models\User;
@@ -27,6 +28,7 @@ use Livewire\WithFileUploads;
  */
 class ImportStatement extends Component
 {
+    use ForgetsErrorsOfEditedFields;
     use ShowsFeedback;
     use WithFileUploads;
 

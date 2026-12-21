@@ -289,7 +289,7 @@ jobs:
         run: |
           set -o pipefail
           ./dev.sh validate | tee validate.txt
-          grep -q 'Validação: 15/15 fluxos ok' validate.txt
+          grep -q 'Validação: 16/16 fluxos ok' validate.txt
           sleep 60   # a new minute: another validacao/<date> folder and a fresh login limit
 
       - name: dev.ps1 Validate passes again on the same database (a PC keeps its data)
@@ -297,7 +297,7 @@ jobs:
         run: |
           ./dev.ps1 Validate | Tee-Object validate-again.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -Quiet -SimpleMatch 'Validação: 15/15 fluxos ok' validate-again.txt)) { exit 1 }
+          if (-not (Select-String -Quiet -SimpleMatch 'Validação: 16/16 fluxos ok' validate-again.txt)) { exit 1 }
 
       - name: Videos on demand, one flow (./dev.sh validate video records them all)
         run: |

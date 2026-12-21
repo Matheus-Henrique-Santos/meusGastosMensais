@@ -283,6 +283,46 @@ it('lets the person say that an expense paid the card, and take it back', functi
         ->and(app(DashboardReport::class)->for($this->user)->expenses->cents)->toBe(150000);
 });
 
+it('keeps what was typed in the form when the card is chosen and Salvar is pressed, and when it is taken back', function () {
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PIX BANCO ROXO']]);
+    $expense = Transaction::query()->where('account_id', $this->checking->id)->sole();
+
+    $list = Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->call('edit', $expense->id)
+        ->set('form.description', 'Fatura do Roxo')
+        ->set('paidCardId', (string) $this->card->id)
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSet('showModal', false)
+        ->assertSet('notice', 'Fatura do Roxo agora é pagamento de fatura e não conta mais como despesa.');
+
+    expectOneTransfer($this->checking, $this->card, 150000);
+    expect($expense->fresh()->description)->toBe('Fatura do Roxo');
+
+    $list->call('edit', $expense->id)
+        ->set('form.description', 'Pix para o Roxo')
+        ->call('unmarkCardPayment')
+        ->assertSet('notice', 'Pix para o Roxo voltou a ser uma despesa. Escolha a categoria dela em Editar.');
+
+    expect($expense->fresh()->only('type', 'description'))->toBe(['type' => TransactionType::Expense, 'description' => 'Pix para o Roxo']);
+});
+
+it('saves nothing when the expense cannot become the payment of the card', function () {
+    importLines($this->checking, [['2026-12-10', '-1500,00', 'PIX BANCO ROXO']]);
+    $expense = Transaction::query()->where('account_id', $this->checking->id)->sole();
+
+    Livewire::actingAs($this->user)->test(TransactionList::class)
+        ->call('edit', $expense->id)
+        ->set('form.description', 'Outro nome')
+        ->set('paidCardId', (string) $this->checking->id)
+        ->call('save')
+        ->assertHasErrors('paidCardId')
+        ->assertSet('showModal', true);
+
+    // The edit and the marking are one change: the description waits for a valid card.
+    expect($expense->fresh()->only('type', 'description'))->toBe(['type' => TransactionType::Expense, 'description' => 'PIX BANCO ROXO']);
+});
+
 it('joins an expense marked by hand with the payment already in the statement of the card', function () {
     importLines($this->card, [['2026-12-11', '1500,00', 'PAGAMENTO RECEBIDO']]);
     importLines($this->checking, [['2026-12-10', '-1500,00', 'PIX BANCO ROXO']]);

@@ -278,8 +278,7 @@
                 @if ($paidInvoices !== [])
                     <div>
                         <label for="transaction-invoice" class="field-label">Fatura paga</label>
-                        <select id="transaction-invoice" wire:model="form.invoiceId" class="field-input" @invalid('form.invoiceId')
-                                aria-describedby="transaction-invoice-hint">
+                        <select id="transaction-invoice" wire:model="form.invoiceId" class="field-input" @invalid('form.invoiceId', 'transaction-invoice-hint')>
                             <option value="">Automática (a mais antiga ainda a pagar)</option>
                             @foreach ($paidInvoices as $invoice)
                                 <option value="{{ $invoice->invoice->id }}">
@@ -325,6 +324,30 @@
                     Já foi {{ $form->type === 'income' ? 'recebido' : 'pago' }}
                     <span class="text-ink-500">(pendentes não entram no saldo)</span>
                 </label>
+
+                {{-- What the import could not tell, or told wrong. --}}
+                @if ($payableCards->isNotEmpty())
+                    <div class="rounded-2xl bg-ink-50 p-4" data-card-payment>
+                        <label for="transaction-paid-card" class="field-label">Pagou a fatura de um cartão?</label>
+                        <div class="flex flex-col gap-2 sm:flex-row">
+                            <select id="transaction-paid-card" wire:model="paidCardId" class="field-input" @invalid('paidCardId', 'transaction-paid-card-hint')>
+                                <option value="">Escolha o cartão…</option>
+                                @foreach ($payableCards as $card)
+                                    <option value="{{ $card->id }}">{{ $card->name }}</option>
+                                @endforeach
+                            </select>
+                            <x-button variant="secondary" class="shrink-0" wire:click="markAsCardPayment" wire:loading.attr="disabled" wire:target="markAsCardPayment">É pagamento de fatura</x-button>
+                        </div>
+                        @error('paidCardId') <p id="{{ \App\Support\FieldError::id('paidCardId') }}" class="field-error">{{ $message }}</p> @enderror
+                        <p id="transaction-paid-card-hint" class="mt-2 text-xs text-ink-600">As compras já contam no cartão; o pagamento vira uma transferência para ele e deixa de somar como despesa.</p>
+                    </div>
+                @elseif ($cardPaid !== null)
+                    <div class="flex flex-col gap-2 rounded-2xl bg-ink-50 p-4 sm:flex-row sm:items-center sm:justify-between" data-card-payment>
+                        <p class="text-sm text-ink-700">Conta como pagamento da fatura de <strong>{{ $cardPaid->name }}</strong>.</p>
+                        <x-button variant="secondary" class="shrink-0" wire:click="unmarkCardPayment" wire:loading.attr="disabled" wire:target="unmarkCardPayment"
+                                  wire:confirm="Voltar a ser uma despesa? O valor deixa de abater a fatura do cartão.">Não é, voltar a ser despesa</x-button>
+                    </div>
+                @endif
 
                 <div class="flex justify-end gap-2 pt-2">
                     <x-button variant="secondary" wire:click="closeModal">Cancelar</x-button>

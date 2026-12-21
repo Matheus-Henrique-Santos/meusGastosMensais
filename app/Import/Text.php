@@ -11,6 +11,12 @@ use Illuminate\Support\Str;
  */
 final class Text
 {
+    /** Words of statements and card names that say nothing about which card it is. */
+    private const COMMON_WORDS = [
+        'aut', 'automatico', 'banco', 'brasil', 'card', 'cartao', 'cartoes', 'conta', 'credito', 'da', 'de', 'deb', 'debito',
+        'do', 'em', 'fatura', 'faturas', 'int', 'mercado', 'meu', 'pag', 'pagamento', 'pago', 'pagto', 'pgto', 'ref',
+    ];
+
     public static function toUtf8(string $content): string
     {
         $content = preg_replace('/^\xEF\xBB\xBF/', '', $content) ?? $content;
@@ -48,6 +54,54 @@ final class Text
     public static function normalize(string $description): string
     {
         return trim((string) preg_replace('/\s+/', ' ', mb_strtolower(Str::ascii($description))));
+    }
+
+    /**
+     * Whether a credit on a card statement is the person paying the invoice ("PAGAMENTO
+     * RECEBIDO", "Pgto debito conta") rather than a purchase given back ("PAG*" is a shop
+     * that charges through a payment processor).
+     */
+    public static function isInvoicePayment(string $description): bool
+    {
+        $text = self::normalize($description);
+
+        return preg_match('/\b(pagamentos?|pagto|pgto|pag(?!\s*\*)|deb(ito)? (automatico|aut)|fatura (paga|quitada))\b/', $text) === 1
+            && preg_match('/\b(estorno|est|cancelamento|devolucao|reembolso)\b/', $text) !== 1;
+    }
+
+    /**
+     * Whether money leaving a bank account reads like a card invoice being paid. Only a hint
+     * (a phone bill is a "fatura" too): see CardPayments for what confirms it.
+     */
+    public static function mentionsCardPayment(string $description): bool
+    {
+        $text = self::normalize($description);
+
+        return preg_match('/\b(faturas?|cartao|cartoes|card|deb(ito)? (automatico|aut))\b/', $text) === 1
+            && preg_match('/\b(compra|anuidade|tarifa|saque|seguros?|consorcio|estorno|cancelamento|devolucao|reembolso)\b/', $text) !== 1
+            // "Cartão débito" is a purchase, unless it goes on as "débito automático/em conta".
+            && preg_match('/\b(cartao|card) (de )?deb(ito)?\b(?! (aut|automatico|em conta))/', $text) !== 1;
+    }
+
+    /** Stronger than a "fatura" or a direct debit, which any company may charge. */
+    public static function mentionsCard(string $description): bool
+    {
+        return preg_match('/\b(cartao|cartoes|card)\b/', self::normalize($description)) === 1;
+    }
+
+    /**
+     * The words that tell one card from another: "Cartão de Crédito Nubank" is "nubank".
+     *
+     * @return list<string>
+     */
+    public static function words(string $text): array
+    {
+        $words = preg_split('/[^a-z0-9]+/', self::normalize($text), flags: PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return array_values(array_filter(
+            array_unique($words),
+            fn (string $word): bool => strlen($word) > 1 && ! in_array($word, self::COMMON_WORDS, true),
+        ));
     }
 
     public static function description(?string $value): string

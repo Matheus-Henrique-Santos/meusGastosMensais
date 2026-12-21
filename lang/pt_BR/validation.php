@@ -19,6 +19,7 @@ return [
     'boolean' => 'O campo :attribute deve ser verdadeiro ou falso.',
     'confirmed' => 'A confirmação do campo :attribute não confere.',
     'contains' => 'O campo :attribute não tem um valor obrigatório.',
+    'current_password' => 'A senha atual não confere.',
     'date' => 'O campo :attribute deve ser uma data válida.',
     'date_format' => 'O campo :attribute deve estar no formato :format.',
     'different' => 'Os campos :attribute e :other devem ser diferentes.',

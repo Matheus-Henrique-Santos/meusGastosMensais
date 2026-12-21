@@ -11,6 +11,7 @@ use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
 use App\Livewire\Accounts\AccountManager;
 use App\Livewire\Cards\CardInvoices;
+use App\Livewire\Recurring\RecurringManager;
 use App\Livewire\Transactions\TransactionList;
 use App\Models\Account;
 use App\Models\Budget;
@@ -87,6 +88,33 @@ it('offers instalments only for new expenses on a configured card and creates th
         ->set('form.accountId', (string) $this->card->id)->set('form.description', 'X')->set('form.amount', '10,00')
         ->call('save')
         ->assertHasErrors(['form.installments' => 'Escolha de 1 a 48 parcelas.']);
+});
+
+it('records a purchase in instalments once when the form is sent twice', function () {
+    $component = Livewire::actingAs($this->user)->test(TransactionList::class)->call('create');
+    $key = $component->get('form.submissionKey');
+
+    $send = fn (string $submission) => $component
+        ->set('form.type', 'expense')
+        ->set('form.accountId', (string) $this->card->id)
+        ->set('form.description', 'Geladeira')
+        ->set('form.amount', '900,00')
+        ->set('form.installments', '3')
+        ->set('form.submissionKey', $submission)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    // Double click: the second request carries the same form (and key) as the first.
+    $send($key);
+    $send($key)->assertSet('notice', 'Lançamento criado: Geladeira (1/3).');
+
+    expect(Transaction::query()->count())->toBe(3);
+
+    // The same purchase made again on purpose is another one.
+    $component->call('create');
+    $send($component->get('form.submissionKey'));
+
+    expect(Transaction::query()->count())->toBe(6);
 });
 
 it('refunds a purchase from the list instead of editing or deleting one instalment', function () {
@@ -204,6 +232,52 @@ it('pays an invoice from another account, in full or in part', function () {
         ->assertSeeHtml('data-status>Paga<');
 
     expect((int) Transaction::query()->where('account_id', $this->checking->id)->sum('amount'))->toBe(-10000);
+});
+
+it('adds up a subscription only once its charge is confirmed, on the invoice and on the limit alike', function () {
+    Livewire::actingAs($this->user)->test(RecurringManager::class)
+        ->call('create')
+        ->set('form.description', 'Streaming')
+        ->set('form.amount', '55,00')
+        ->set('form.accountId', (string) $this->card->id)
+        ->set('form.startsOn', '2026-12-01')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $charge = Transaction::query()->whereDate('occurred_on', '2026-12-01')->sole();
+
+    $card = Livewire::test(CardInvoices::class, ['accountId' => $this->card->id])
+        ->call('select', '2026-12')
+        ->assertSeeHtml('data-total>R$ 0,00<')
+        ->assertSee('Mais R$ 55,00 previstos')
+        ->assertSeeHtml('data-available>R$ 2.000,00<')
+        ->call('confirm', $charge->id)
+        ->assertSet('notice', 'Cobrança confirmada: Streaming.')
+        ->assertDontSeeHtml('data-pending')
+        ->assertSeeHtml('data-total>R$ 55,00<')
+        ->assertSeeHtml('data-available>R$ 1.945,00<');
+
+    $card->call('openPayment')->set('payFrom', (string) $this->checking->id)->call('pay')
+        ->assertSeeHtml('data-status>Paga<')
+        ->assertSeeHtml('data-available>R$ 2.000,00<');
+
+    Livewire::actingAs(User::factory()->create())
+        ->test(CardInvoices::class, ['accountId' => Account::factory()->for(auth()->user())->creditCard()->create()->id])
+        ->call('confirm', $charge->id)
+        ->assertNotFound();
+});
+
+it('does not take a pending transfer for a payment', function () {
+    cardPurchase($this->user, $this->card, '300,00', '2026-11-20', 3);
+
+    app(Ledger::class)->save($this->user, new Entry(
+        TransactionType::Transfer, Money::parse('100,00'), CarbonImmutable::parse('2026-12-10'), 'Agendado', $this->checking->id, paid: false, toAccountId: $this->card->id,
+    ));
+
+    Livewire::actingAs($this->user)->test(CardInvoices::class, ['accountId' => $this->card->id])
+        ->call('select', '2026-12')
+        ->assertSeeHtml('data-status>Fechada<')
+        ->assertSeeHtml('data-remaining>R$ 100,00<');
 });
 
 it('answers 404 for cards of someone else and for accounts that are not cards', function () {

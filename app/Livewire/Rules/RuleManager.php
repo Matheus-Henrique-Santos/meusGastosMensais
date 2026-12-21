@@ -3,6 +3,7 @@
 namespace App\Livewire\Rules;
 
 use App\Finance\Categorizer;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\RuleForm;
 use App\Models\CategorizationRule;
@@ -20,7 +21,7 @@ use Livewire\Component;
  */
 class RuleManager extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public RuleForm $form;
 

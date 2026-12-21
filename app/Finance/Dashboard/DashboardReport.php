@@ -16,7 +16,8 @@ use Illuminate\Support\Collection;
 /**
  * Everything the overview shows, in a fixed number of aggregate queries whatever the
  * number of entries. Income and expenses are paid entries only, and transfers
- * (including card payments) count in neither. The balance is that of the accounts
+ * (including card payments) count in neither. Credits on a card are not income either: its
+ * invoice being paid counts in neither, a purchase given back lowers the expenses. The balance is that of the accounts
  * where money actually is: card debt and archived accounts stay out.
  */
 final class DashboardReport
@@ -70,14 +71,21 @@ final class DashboardReport
     private function cashFlow(User $user, CarbonImmutable $month): array
     {
         $first = $month->subMonths(self::MONTHS - 1);
+        // "income" on a card is either its invoice being paid or a purchase given back.
+        $kind = sprintf(
+            "case when transactions.type = 'income' and accounts.type = '%s' then case when transactions.invoice_payment then 'payment' else 'expense' end else transactions.type end",
+            AccountType::CreditCard->value,
+        );
 
         $rows = Transaction::query()
-            ->where('user_id', $user->id)
-            ->where('paid', true)
-            ->whereIn('type', [TransactionType::Income->value, TransactionType::Expense->value])
-            ->whereBetween('occurred_on', [$first->toDateString(), $month->endOfMonth()->toDateString()])
-            ->groupBy('occurred_on', 'type')
-            ->selectRaw('occurred_on, type, sum(amount) as total')
+            ->join('accounts', 'accounts.id', '=', 'transactions.account_id')
+            ->where('transactions.user_id', $user->id)
+            ->where('transactions.paid', true)
+            ->whereIn('transactions.type', [TransactionType::Income->value, TransactionType::Expense->value])
+            ->whereBetween('transactions.occurred_on', [$first->toDateString(), $month->endOfMonth()->toDateString()])
+            ->groupBy('transactions.occurred_on')
+            ->groupByRaw($kind)
+            ->selectRaw("transactions.occurred_on, {$kind} as kind, sum(transactions.amount) as total")
             ->toBase()
             ->get();
 
@@ -85,7 +93,7 @@ final class DashboardReport
 
         foreach ($rows as $row) {
             $key = substr((string) $row->occurred_on, 0, 7);
-            $totals[$key][(string) $row->type] = ($totals[$key][(string) $row->type] ?? 0) + (int) $row->total;
+            $totals[$key][(string) $row->kind] = ($totals[$key][(string) $row->kind] ?? 0) + (int) $row->total;
         }
 
         $flows = [];

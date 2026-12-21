@@ -103,6 +103,34 @@ it('shows progress and totals for the month', function () {
     expect($this->user->unreadNotifications()->count())->toBe(0);
 });
 
+it('adds up a subcategory once when its parent has a budget too', function () {
+    $market = Category::factory()->for($this->user)->create(['name' => 'Mercado', 'parent_id' => $this->food->id]);
+
+    $component = Livewire::actingAs($this->user)->test(BudgetManager::class);
+
+    foreach ([[$this->food, '2.000,00'], [$market, '1.500,00'], [$this->leisure, '300,00']] as [$category, $amount]) {
+        $component->call('create')
+            ->set('form.categoryId', (string) $category->id)
+            ->set('form.amount', $amount)
+            ->call('save')
+            ->assertHasNoErrors();
+    }
+
+    app(Ledger::class)->save($this->user, new Entry(
+        TransactionType::Expense, Money::parse('1.500,00'), CarbonImmutable::today(), 'Compra do mês', $this->account->id, $market->id,
+    ));
+
+    $component->call('$refresh')
+        ->assertSeeHtml('data-total="planned">R$ 2.300,00')
+        ->assertSeeHtml('data-total="spent">R$ 1.500,00')
+        ->assertSeeHtml('data-total="available">R$ 800,00');
+
+    // Without the parent's budget the subcategory stands on its own.
+    $component->call('delete', Budget::query()->where('category_id', $this->food->id)->sole()->id)
+        ->assertSeeHtml('data-total="planned">R$ 1.800,00')
+        ->assertSeeHtml('data-total="spent">R$ 1.500,00');
+});
+
 it('copies the previous month without touching budgets already set', function () {
     Budget::factory()->for($this->food)->create(['user_id' => $this->user->id, 'month' => '2026-11-01', 'amount' => Money::parse('500,00')]);
     Budget::factory()->for($this->leisure)->create(['user_id' => $this->user->id, 'month' => '2026-11-01', 'amount' => Money::parse('300,00')]);

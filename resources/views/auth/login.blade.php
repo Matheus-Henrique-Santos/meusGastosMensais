@@ -6,6 +6,8 @@
     </p>
 
     <form method="POST" action="{{ route('login.store') }}" class="mt-8 space-y-5" novalidate>
+        <x-flash />
+
         @csrf
 
         <x-input name="login" label="E-mail ou usuário" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required />
@@ -18,4 +20,6 @@
 
         <x-button type="submit" class="w-full">Entrar</x-button>
     </form>
+
+    <p class="mt-5 text-sm"><a href="{{ route('password.request') }}" class="font-semibold text-brand-600 hover:text-brand-700">Esqueci minha senha</a></p>
 </x-layouts.guest>

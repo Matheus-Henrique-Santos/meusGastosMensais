@@ -9,6 +9,7 @@ use App\Credit\LoanMethod;
 use App\Credit\LoanRequest;
 use App\Credit\LoanSimulator;
 use App\Credit\MonthlyIncome;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\User;
 use App\Rules\ValidMoney;
@@ -30,7 +31,7 @@ use Livewire\Component;
  */
 class SimulateLoan extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     /** Above this share of the income an installment is a warning sign (a common bank limit). */
     public const COMMITMENT_LIMIT = 0.30;

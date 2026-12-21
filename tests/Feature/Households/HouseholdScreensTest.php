@@ -86,6 +86,22 @@ it('accepts an invitation from the e-mail link with a POST', function () {
         ->assertSessionHas('error');
 });
 
+it('brings someone without an account back to the invitation after signing up', function () {
+    $this->households->create($this->owner, 'Casa da Ana');
+    $token = $this->households->invite($this->owner, 'carla@example.com', HouseholdRole::Member);
+
+    $this->get(route('invitations.show', $token))->assertRedirect(route('login'));
+
+    $this->post(route('register.store'), [
+        'name' => 'Carla Dias',
+        'email' => 'carla@example.com',
+        'password' => 'senha-forte-123',
+        'password_confirmation' => 'senha-forte-123',
+    ])->assertSessionHasNoErrors()->assertRedirect(route('invitations.show', $token));
+
+    $this->get(route('invitations.show', $token))->assertOk()->assertSee('Aceitar convite');
+});
+
 it('tells who opened someone else\'s invitation to log in with the right account', function () {
     $this->households->create($this->owner, 'Casa da Ana');
     $token = $this->households->invite($this->owner, 'bruno@example.com', HouseholdRole::Member);

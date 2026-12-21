@@ -265,6 +265,8 @@ test('the payment of the card in the bank statement comes in as a transfer to th
     await expect(row.getByText('-R$ 23,45')).toBeInViewport();
     const overflow = await row.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow, 'the line of the statement overflows on a phone').toBeLessThanOrEqual(1);
+    const sideways = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(sideways, 'the import page scrolls sideways on a phone').toBeLessThanOrEqual(1);
     await shot(phone, '33-mobile-import-card-payment');
     await closePhone();
 

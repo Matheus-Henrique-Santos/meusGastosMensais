@@ -10,12 +10,17 @@ import { join } from 'node:path';
  */
 const out = process.env.VALIDATE_OUT;
 
+// `dev.sh validate video`: one video per flow, at a pace a person can follow. The browser
+// stays headless: nothing takes the screen or the mouse.
+const recording = process.env.VALIDATE_VIDEO === '1';
+const viewport = { width: 1366, height: 900 };
+
 export default defineConfig({
     testDir: './tests',
     fullyParallel: false,
     workers: 1,
     retries: 0,
-    timeout: 60_000,
+    timeout: recording ? 300_000 : 60_000,
     expect: { timeout: 10_000 },
     outputDir: out ? join(out, 'falhas') : 'test-results',
     reporter: out
@@ -31,8 +36,9 @@ export default defineConfig({
         timezoneId: 'America/Sao_Paulo',
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
+        ...(recording ? { video: { mode: 'on' as const, size: viewport }, launchOptions: { slowMo: 350 } } : {}),
     },
     projects: [
-        { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 900 } } },
+        { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport } },
     ],
 });

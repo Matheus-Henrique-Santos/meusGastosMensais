@@ -1,5 +1,35 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test';
+
+/** Set by `dev.sh validate video` (see playwright.config.ts). */
+export const RECORDING = process.env.VALIDATE_VIDEO === '1';
+
+/** Name of the flow's video, in Portuguese (validate.mjs: videos/01-login-recusado.webm). */
+export function video(name: string): { annotation: { type: string; description: string } } {
+    return { annotation: { type: 'video', description: name } };
+}
+
+const PHONE = { width: 390, height: 844 };
+
+/** A phone, with touch. Its video, when recording, joins the ones of the flow. */
+export async function openPhone(browser: Browser, info: TestInfo): Promise<{ page: Page; close: () => Promise<void> }> {
+    const context = await browser.newContext({
+        viewport: PHONE,
+        isMobile: true,
+        hasTouch: true,
+        ...(RECORDING ? { recordVideo: { dir: info.outputPath('celular'), size: PHONE } } : {}),
+    });
+    const page = await context.newPage();
+
+    return {
+        page,
+        close: async () => {
+            const recorded = page.video();
+            await context.close();
+            if (recorded) await info.attach('video-celular', { path: await recorded.path(), contentType: 'video/webm' });
+        },
+    };
+}
 
 export const DEV_LOGIN = { username: 'Matheus', password: '123' };
 
@@ -15,6 +45,8 @@ export const SHOTS_DIR = process.env.SHOTS_DIR ?? 'screenshots';
  * applications (Mailpit).
  */
 export async function shot(page: Page, name: string, { audit = true } = {}): Promise<void> {
+    // A full-page capture and the audit would make the video jump: the screen only holds still.
+    if (RECORDING) return page.waitForTimeout(1_500);
     await page.screenshot({ path: `${SHOTS_DIR}/${name}.png`, fullPage: true });
     if (audit) await auditAccessibility(page, name);
 }

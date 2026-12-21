@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { expectAccessibleScreens, shot, signIn } from './helpers';
+import { expectAccessibleScreens, shot, signIn, video } from './helpers';
 
 /**
  * Meus Gastos plugged into the real notifica-api (CI job "Ecosystem e2e",
@@ -32,7 +32,7 @@ async function mailsTo(request: APIRequestContext, mailpit: string, subject: str
 
 let headline = '';
 
-test('a blown budget reaches Matheus through notifica-api', async ({ page, request }) => {
+test('a blown budget reaches Matheus through notifica-api', video('aviso-de-orcamento-estourado'), async ({ page, request }) => {
     await signIn(page);
 
     // A small budget on a category nobody budgeted yet this month…
@@ -83,7 +83,7 @@ test('a blown budget reaches Matheus through notifica-api', async ({ page, reque
     await shot(page, '20-eco-budget-alert-via-notifica', { audit: false });
 });
 
-test('a retried alert is the same message in notifica-api, sent once', async ({ request }) => {
+test('a retried alert is the same message in notifica-api, sent once', video('aviso-reenviado-uma-vez-so'), async ({ request }) => {
     expect(headline).not.toBe('');
 
     // Rebuild the queued notification exactly as a job retry would (same id → same

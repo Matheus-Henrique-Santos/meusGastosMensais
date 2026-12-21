@@ -5,11 +5,12 @@
 #   .\dev.ps1 -Acao Reset     apaga o banco e sobe de novo do zero (pede confirmacao; -Sim pula)
 #   .\dev.ps1 -Acao Logs      acompanha os logs (ex.: -Acao Logs -Servico queue)
 #   .\dev.ps1 -Acao Status    mostra os containers e se o app responde
+#   .\dev.ps1 Validate        sobe se preciso e roda os fluxos no navegador (prints e relatorio em validacao\)
 # Se o PowerShell bloquear scripts: powershell -ExecutionPolicy Bypass -File .\dev.ps1
 # Portas: APP_PORT e MAILPIT_PORT no .env (padrao 8020 e 8045), ou antes de rodar:
 #   $env:APP_PORT = '9000'; .\dev.ps1
 param(
-    [ValidateSet('Up', 'Down', 'Reset', 'Logs', 'Status')]
+    [ValidateSet('Up', 'Down', 'Reset', 'Logs', 'Status', 'Validate')]
     [string] $Acao = 'Up',
     [string] $Servico,
     [switch] $Sim
@@ -113,6 +114,22 @@ function Start-Stack {
     Fail "O app nao respondeu em $Url/up. Veja os logs acima."
 }
 
+# Argumentos do node para a validacao (e2e\validate.mjs instala o Playwright na 1a vez,
+# roda a suite e2e do CI contra a URL e grava validacao\<data>\).
+function Get-ValidateArguments([string] $BaseUrl) {
+    return , @('e2e/validate.mjs', '--base-url', $BaseUrl)
+}
+
+function Invoke-Validate {
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        Fail "Node.js nao encontrado (a validacao usa o Playwright). Instale o Node 20+ com 'winget install OpenJS.NodeJS.LTS' e abra outro terminal."
+    }
+    if (-not (Test-AppAnswer)) { Start-Stack }
+    $arguments = Get-ValidateArguments $Url
+    & node @arguments
+    exit $LASTEXITCODE
+}
+
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Fail 'Docker nao encontrado. Instale o Docker Desktop (https://www.docker.com/products/docker-desktop/) com o backend WSL2.'
 }
@@ -135,6 +152,9 @@ $Url = "http://localhost:$AppPort"
 switch ($Acao) {
     'Up' {
         Start-Stack
+    }
+    'Validate' {
+        Invoke-Validate
     }
     'Down' {
         docker compose down

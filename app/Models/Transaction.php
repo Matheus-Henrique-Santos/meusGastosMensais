@@ -30,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $import_key
  * @property int|null $recurring_id
  * @property int|null $invoice_id
+ * @property bool $invoice_payment
  * @property string|null $installment_group
  * @property int|null $installment_number
  * @property int|null $installment_count
@@ -50,6 +51,10 @@ class Transaction extends Model
     use HasFactory;
 
     protected $fillable = ['type', 'amount', 'occurred_on', 'description', 'paid'];
+
+    protected $attributes = [
+        'invoice_payment' => false,
+    ];
 
     /**
      * @return BelongsTo<User, $this>
@@ -136,6 +141,7 @@ class Transaction extends Model
             'amount' => AsMoney::class,
             'occurred_on' => 'date',
             'paid' => 'boolean',
+            'invoice_payment' => 'boolean',
             'installment_number' => 'integer',
             'installment_count' => 'integer',
         ];

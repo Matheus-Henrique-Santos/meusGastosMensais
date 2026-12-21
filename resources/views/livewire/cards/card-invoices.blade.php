@@ -63,6 +63,9 @@
                             ]) data-status>{{ $status->label() }}</span>
                         </div>
                         <p class="mt-1 text-sm text-ink-500">Fecha em {{ $selected->invoice->closing_on->format('d/m/Y') }} · vence em {{ $selected->invoice->due_on->format('d/m/Y') }}</p>
+                        @unless ($selected->pending->isZero())
+                            <p class="mt-1 text-sm text-pending-700" data-pending>Mais {{ $selected->pending->format() }} previstos, fora do total até você confirmar a cobrança</p>
+                        @endunless
                         @unless ($selected->carried->isZero())
                             <p class="mt-1 text-sm text-income-700" data-carried>Crédito de {{ $selected->carried->format() }} trazido da fatura anterior</p>
                         @endunless
@@ -70,8 +73,8 @@
                             <p class="mt-1 text-sm text-income-700" data-credit-left>Sobra {{ $selected->creditLeft()->format() }} de crédito para a próxima fatura</p>
                         @endunless
                     </div>
-                    <div class="flex items-center gap-6">
-                        <dl class="grid grid-cols-3 gap-6 text-right text-sm">
+                    <div class="flex w-full flex-wrap items-center justify-between gap-4 sm:w-auto sm:flex-nowrap sm:gap-6">
+                        <dl class="grid grid-cols-3 gap-4 text-right text-sm whitespace-nowrap sm:gap-6">
                             <div><dt class="text-ink-500">Total</dt><dd class="font-semibold text-ink-900 tabular-nums" data-total>{{ $selected->total->format() }}</dd></div>
                             <div><dt class="text-ink-500">Pago</dt><dd class="font-semibold text-income-600 tabular-nums">{{ $selected->paid->format() }}</dd></div>
                             <div><dt class="text-ink-500">Falta</dt><dd class="font-semibold text-ink-900 tabular-nums" data-remaining>{{ $selected->remaining()->format() }}</dd></div>
@@ -84,15 +87,21 @@
 
                 <ul class="divide-y divide-ink-100">
                     @forelse ($items as $item)
-                        <li wire:key="item-{{ $item->id }}" class="flex items-center gap-3 px-5 py-3 text-sm">
+                        <li wire:key="item-{{ $item->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 text-sm sm:flex-nowrap">
                             <span class="w-14 shrink-0 text-ink-500 tabular-nums">{{ $item->occurred_on->format('d/m') }}</span>
                             <div class="min-w-0 flex-1">
                                 <p class="truncate font-medium text-ink-900">{{ $item->description }}</p>
-                                <p class="truncate text-xs text-ink-500">{{ $item->isTransfer() ? 'Pagamento' : ($item->category?->name ?? 'Sem categoria') }}</p>
+                                <p class="truncate text-xs text-ink-500">{{ $item->isTransfer() ? 'Pagamento' : ($item->category?->name ?? 'Sem categoria') }}{{ $item->paid ? '' : ' · pendente' }}</p>
                             </div>
                             <span @class(['shrink-0 font-semibold tabular-nums', 'text-income-600' => ! $item->amount->isNegative(), 'text-ink-900' => $item->amount->isNegative()])>
                                 {{ $item->amount->negate()->format() }}
                             </span>
+                            @unless ($item->paid || $item->isTransfer())
+                                {{-- On phones the button gets its own row, so the description keeps the width. --}}
+                                <div class="flex w-full justify-end sm:w-auto">
+                                    <x-button variant="secondary" wire:click="confirm({{ $item->id }})" wire:loading.attr="disabled" :aria-label="'Confirmar a cobrança de '.$item->description">Confirmar</x-button>
+                                </div>
+                            @endunless
                         </li>
                     @empty
                         <li class="px-5 py-10 text-center text-sm text-ink-500">Nada nesta fatura.</li>

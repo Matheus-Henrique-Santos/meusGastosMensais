@@ -129,3 +129,18 @@ it('reads the monthly rate the way people type it', function (string $typed, ?st
     ['abc', null],
     ['', null],
 ]);
+
+it('re-amortizes the longest term quickly enough to run on every click', function (LoanMethod $method) {
+    $simulator = new LocalLoanSimulator;
+    $request = new LoanRequest(Money::fromCents(50_000_000), LoanRequest::MAX_TERM_MONTHS, '0.0199', $method, CarbonImmutable::parse('2027-03-31'));
+    $simulator->simulate($request, CarbonImmutable::parse('2027-01-01')); // warm up
+
+    $started = hrtime(true);
+    $installments = $simulator->simulate($request, CarbonImmutable::parse('2027-01-01'))->installments;
+    $elapsedMs = (hrtime(true) - $started) / 1e6;
+
+    expect($installments)->toHaveCount(420)
+        ->and($installments[419]->balance->cents)->toBe(0)
+        ->and(array_sum(loanCents($installments, 'amortization')))->toBe(50_000_000)
+        ->and($elapsedMs)->toBeLessThan(100.0);
+})->with([LoanMethod::Price, LoanMethod::Sac]);

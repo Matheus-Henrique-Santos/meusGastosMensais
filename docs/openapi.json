@@ -539,6 +539,9 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "Token ausente, inválido ou expirado."
             }
           }
         }
@@ -549,6 +552,9 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "O token não tem a permissão exigida."
             }
           }
         }
@@ -559,6 +565,9 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "Registro não encontrado."
             }
           }
         }
@@ -574,7 +583,17 @@
         }
       },
       "TooManyRequests": {
-        "description": "Mais de 60 requisições por minuto com o mesmo token"
+        "description": "Mais de 60 requisições por minuto com o mesmo token",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "Muitas requisições. Aguarde um pouco e tente de novo."
+            }
+          }
+        }
       }
     },
     "schemas": {

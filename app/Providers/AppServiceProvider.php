@@ -42,7 +42,8 @@ class AppServiceProvider extends ServiceProvider
         Model::shouldBeStrict(! $this->app->isProduction());
 
         // @invalid('form.name') on a field: aria-invalid + aria-describedby pointing to its error message.
-        Blade::directive('invalid', fn (string $key): string => "<?php echo \\App\\Support\\FieldError::attributes({$key}, \$errors ?? null); ?>");
+        // @invalid('form.name', 'hint-id'): the field's hint is always described too, before the error.
+        Blade::directive('invalid', fn (string $arguments): string => "<?php echo \\App\\Support\\FieldError::attributes(\$errors ?? null, {$arguments}); ?>");
 
         // Creating accounts is cheap for bots: a few sign ups per visitor and minute is plenty.
         // API: per token, so one noisy script cannot starve the person's other integrations.
@@ -57,5 +58,12 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(20)->by('login-ip:'.$request->ip()));
 
         RateLimiter::for('registration', fn (Request $request) => Limit::perMinute(3)->by((string) $request->ip()));
+
+        // Asking for links sends e-mail; using them tries tokens.
+        RateLimiter::for('password-email', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
+        RateLimiter::for('password-reset', fn (Request $request) => Limit::perMinute(10)->by((string) $request->ip()));
+
+        // Per account: the form asks for the current password, which must not be guessable there.
+        RateLimiter::for('password-change', fn (Request $request) => Limit::perMinute(6)->by((string) $request->user()?->getAuthIdentifier()));
     }
 }

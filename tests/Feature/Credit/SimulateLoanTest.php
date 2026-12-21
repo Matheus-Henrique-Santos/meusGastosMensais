@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -180,4 +181,75 @@ it('tells when the service did not answer and the schedule was calculated here',
 
 it('links the simulator in the navigation', function () {
     $this->actingAs($this->user)->get(route('dashboard'))->assertSee(route('credit.simulator'));
+});
+
+it('describes the income field by its hint and re-renders the result on each simulation', function () {
+    Livewire::actingAs($this->user)->test(SimulateLoan::class)
+        ->assertSeeHtml('aria-describedby="loan-income-hint"')
+        ->set('principal', '10.000,00')
+        ->set('rate', '1')
+        ->call('simulate')
+        ->assertSet('runs', 1)
+        ->assertSeeHtml('wire:key="loan-result-1"')
+        ->call('simulate')
+        ->assertSet('runs', 2)
+        ->set('income', 'muito')
+        ->call('simulate')
+        ->assertSet('runs', 2)
+        ->assertSeeHtml('aria-invalid="true" aria-describedby="loan-income-hint erro-income"');
+});
+
+it('limits how many simulations one person runs per minute', function () {
+    $component = Livewire::actingAs($this->user)->test(SimulateLoan::class)
+        ->set('principal', '10.000,00')
+        ->set('rate', '1');
+
+    // Invalid values do not use up the quota.
+    $component->set('term', '0')->call('simulate')->assertHasErrors('term')->set('term', '12');
+
+    for ($i = 0; $i < SimulateLoan::SIMULATIONS_PER_MINUTE; $i++) {
+        $component->call('simulate')->assertSet('problem', null);
+    }
+
+    $component->call('simulate')
+        ->assertSet('result', null)
+        ->assertSet('problem', fn (?string $problem) => (bool) preg_match('/^Muitas simulações seguidas\. Espere \d+ segundos? e tente de novo\.$/u', (string) $problem));
+
+    // Someone else is not affected, and the limit resets after a minute.
+    Livewire::actingAs(User::factory()->create())->test(SimulateLoan::class)
+        ->set('principal', '10.000,00')->set('rate', '1')->call('simulate')
+        ->assertSet('result.first', fn ($value) => is_string($value));
+
+    $this->actingAs($this->user);
+    $component->call('simulate')->assertSet('result', null);
+
+    $this->travel(61)->seconds();
+    $component->call('simulate')->assertSet('problem', null)->assertSet('result.first', fn ($value) => is_string($value));
+});
+
+it('gives the result a focusable heading that already reads the numbers', function () {
+    Livewire::actingAs($this->user)->test(SimulateLoan::class)
+        ->set('principal', '10.000,00')
+        ->set('term', '12')
+        ->set('rate', '1')
+        ->set('firstDueDate', '2027-01-31')
+        ->set('income', '5.000,00')
+        ->call('simulate')
+        ->assertSeeHtml('<h3 x-ref="summary" tabindex="-1"')
+        ->assertSee('parcela de R$ 888,49, total de R$ 10.661,86, 17,8% da renda.')
+        ->assertSee('data-scroll-hint', false);
+});
+
+it('repeats the notice next to the empty result, close to the button on a phone', function () {
+    $limited = 'loan-simulations:'.$this->user->id;
+
+    for ($i = 0; $i < SimulateLoan::SIMULATIONS_PER_MINUTE; $i++) {
+        RateLimiter::hit($limited);
+    }
+
+    Livewire::actingAs($this->user)->test(SimulateLoan::class)
+        ->set('principal', '10.000,00')
+        ->set('rate', '1')
+        ->call('simulate')
+        ->assertSee('Sem resultado. Muitas simulações seguidas.');
 });

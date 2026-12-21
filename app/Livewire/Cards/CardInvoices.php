@@ -8,6 +8,7 @@ use App\Finance\Entry;
 use App\Finance\InvalidEntry;
 use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
 use App\Models\Transaction;
@@ -29,7 +30,7 @@ use Livewire\Component;
  */
 class CardInvoices extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     #[Locked]
     public int $accountId;
@@ -65,6 +66,20 @@ class CardInvoices extends Component
     public function select(string $month): void
     {
         $this->month = $month;
+    }
+
+    /** A pending purchase (a subscription, say) that the card did charge: from now on it adds up. */
+    public function confirm(int $id, Ledger $ledger): void
+    {
+        $transaction = Transaction::query()
+            ->where('account_id', $this->account()->id)
+            ->whereNull('transfer_id')
+            ->findOrFail($id);
+        Gate::authorize('update', $transaction);
+
+        $ledger->setPaid($transaction, true);
+
+        $this->say("Cobrança confirmada: {$transaction->description}.");
     }
 
     public function openPayment(): void

@@ -4,6 +4,7 @@ namespace App\Livewire\Profile;
 
 use App\Api\IssueApiToken;
 use App\Enums\ApiAbility;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
@@ -17,7 +18,7 @@ use Livewire\Component;
  */
 class ApiTokens extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public string $name = '';
 

@@ -1,16 +1,90 @@
 <?php
 
 /*
- * Only the messages that cannot be customised per form request live here: the
- * Password rule object reads them from the translator. Everything else is worded
- * in each request's messages(), next to the rules it explains.
+ * Default message of every rule used in app/. A form or request that words its own
+ * message in messages() still wins; without an entry here the error is shown in
+ * English (tests/Feature/PortugueseValidationTest.php checks it).
  */
 return [
+    'accepted' => 'É preciso aceitar o campo :attribute.',
+    'after_or_equal' => 'O campo :attribute deve ser uma data a partir de :date.',
+    'array' => 'O campo :attribute deve ser uma lista.',
+    'before_or_equal' => 'O campo :attribute deve ser uma data até :date.',
+    'between' => [
+        'array' => 'O campo :attribute deve ter de :min a :max itens.',
+        'file' => 'O arquivo do campo :attribute deve ter de :min a :max kilobytes.',
+        'numeric' => 'O campo :attribute deve estar entre :min e :max.',
+        'string' => 'O campo :attribute deve ter de :min a :max caracteres.',
+    ],
+    'boolean' => 'O campo :attribute deve ser verdadeiro ou falso.',
+    'confirmed' => 'A confirmação do campo :attribute não confere.',
+    'contains' => 'O campo :attribute não tem um valor obrigatório.',
+    'current_password' => 'A senha atual não confere.',
+    'date' => 'O campo :attribute deve ser uma data válida.',
+    'date_format' => 'O campo :attribute deve estar no formato :format.',
+    'different' => 'Os campos :attribute e :other devem ser diferentes.',
+    'distinct' => 'O campo :attribute tem um valor repetido.',
+    'email' => 'O campo :attribute deve ser um e-mail válido.',
+    'enum' => 'O valor escolhido para :attribute é inválido.',
+    'exists' => 'O valor escolhido para :attribute é inválido.',
+    'extensions' => 'O campo :attribute deve ser um arquivo com extensão: :values.',
+    'file' => 'O campo :attribute deve ser um arquivo.',
+    'in' => 'O valor escolhido para :attribute é inválido.',
+    'integer' => 'O campo :attribute deve ser um número inteiro.',
+    'ip' => 'O campo :attribute deve ser um endereço IP válido.',
+    'max' => [
+        'array' => 'O campo :attribute pode ter no máximo :max itens.',
+        'file' => 'O arquivo do campo :attribute pode ter no máximo :max kilobytes.',
+        'numeric' => 'O campo :attribute pode ser no máximo :max.',
+        'string' => 'O campo :attribute pode ter no máximo :max caracteres.',
+    ],
+    'min' => [
+        'array' => 'O campo :attribute deve ter pelo menos :min itens.',
+        'file' => 'O arquivo do campo :attribute deve ter pelo menos :min kilobytes.',
+        'numeric' => 'O campo :attribute deve ser pelo menos :min.',
+        'string' => 'O campo :attribute deve ter pelo menos :min caracteres.',
+    ],
+    'not_in' => 'O valor escolhido para :attribute é inválido.',
     'password' => [
         'letters' => 'A :attribute precisa ter pelo menos uma letra.',
         'mixed' => 'A :attribute precisa ter letras maiúsculas e minúsculas.',
         'numbers' => 'A :attribute precisa ter pelo menos um número.',
         'symbols' => 'A :attribute precisa ter pelo menos um símbolo.',
         'uncompromised' => 'Esta :attribute apareceu num vazamento de dados. Escolha outra.',
+    ],
+    'prohibited_if' => 'O campo :attribute não pode ser enviado quando o campo :other for :value.',
+    'prohibited_unless' => 'O campo :attribute só pode ser enviado quando o campo :other for :values.',
+    'regex' => 'O formato do campo :attribute é inválido.',
+    'required' => 'Informe o campo :attribute.',
+    'required_if' => 'Informe o campo :attribute quando o campo :other for :value.',
+    'string' => 'O campo :attribute deve ser um texto.',
+    'unique' => 'Já existe um cadastro com este valor no campo :attribute.',
+    'uploaded' => 'Não foi possível enviar o arquivo do campo :attribute.',
+    'url' => 'O campo :attribute deve ser um endereço (URL) válido.',
+
+    // Names shown in place of the field keys of the API and the forms.
+    'attributes' => [
+        'abilities' => 'permissões',
+        'abilities.*' => 'permissão',
+        'account_id' => 'conta',
+        'amount' => 'valor',
+        'archived' => 'arquivadas',
+        'category_id' => 'categoria',
+        'days' => 'validade',
+        'description' => 'descrição',
+        'email' => 'e-mail',
+        'invoice_id' => 'fatura',
+        'kind' => 'tipo',
+        'login' => 'e-mail ou usuário',
+        'month' => 'mês',
+        'name' => 'nome',
+        'occurred_on' => 'data',
+        'paid' => 'pago',
+        'password' => 'senha',
+        'per_page' => 'itens por página',
+        'remember' => 'manter conectado',
+        'status' => 'status',
+        'to_account_id' => 'conta de destino',
+        'type' => 'tipo',
     ],
 ];

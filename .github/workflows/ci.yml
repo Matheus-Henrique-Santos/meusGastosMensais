@@ -14,7 +14,7 @@ jobs:
     name: Pint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -32,7 +32,7 @@ jobs:
     name: Larastan (level 6)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -78,7 +78,7 @@ jobs:
       DB_PASSWORD: postgres
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -104,9 +104,9 @@ jobs:
     name: Front-end build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -121,7 +121,7 @@ jobs:
     name: Dev scripts (bash + PowerShell)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Syntax and ShellCheck
         run: |
@@ -131,6 +131,9 @@ jobs:
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile("$PWD/dev.ps1", [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $errors | ForEach-Object { Write-Host $_ }; exit 1 }'
+
+      - name: Unit tests of the local validation runner (e2e/validate.mjs)
+        run: node --test e2e/validate.test.mjs
 
       - name: PSScriptAnalyzer finds no errors in dev.ps1
         shell: pwsh
@@ -150,6 +153,21 @@ jobs:
           }
           Import-Module Pester -MinimumVersion 5.0.0
           Invoke-Pester -Path ./tests/dev.Tests.ps1 -CI
+
+      - name: Integration settings of .env reach every container
+        run: |
+          cp .env.example .env
+          docker compose config --format json > defaults.json
+          sed -i 's/^IMPORT_DRIVER=.*/IMPORT_DRIVER=extrato-api/; s/^EXTRATO_API_KEY=.*/EXTRATO_API_KEY=ex_ci/; s/^CREDIT_DRIVER=.*/CREDIT_DRIVER=motor-credito/; s/^ALERTS_DRIVER=.*/ALERTS_DRIVER=notifica-api/' .env
+          docker compose config --format json > changed.json
+          for service in app queue scheduler; do
+            env=".services.$service.environment"
+            test "$(jq -r "$env | [.IMPORT_DRIVER, .CREDIT_DRIVER, .ALERTS_DRIVER, .EXTRATO_API_URL] | join(\" \")" defaults.json)" \
+              = "local local mail http://host.docker.internal:8130"
+            test "$(jq -r "$env | [.IMPORT_DRIVER, .CREDIT_DRIVER, .ALERTS_DRIVER, .EXTRATO_API_KEY] | join(\" \")" changed.json)" \
+              = "extrato-api motor-credito notifica-api ex_ci"
+          done
+          rm .env
 
       - name: Both scripts refuse a busy port and honour .env
         run: |
@@ -193,7 +211,7 @@ jobs:
     name: Docker Compose smoke test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Start the stack exactly as on a developer machine (./dev.sh)
         run: ./dev.sh
@@ -248,12 +266,12 @@ jobs:
     name: End-to-end (Playwright on the Docker stack)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Build and start the stack
         run: docker compose up -d --build --wait --wait-timeout 300
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -265,28 +283,53 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
 
-      - name: Run the main flows
-        working-directory: e2e
-        run: npx playwright test
+      # Same command as on a developer PC: the stack is already up, so it only runs the suite
+      # and writes screenshots, the HTML report and resultado.json to validacao/<date>/.
+      - name: Run the main flows with ./dev.sh validate
+        run: |
+          set -o pipefail
+          ./dev.sh validate | tee validate.txt
+          grep -q 'Validação: 15/15 fluxos ok' validate.txt
+          sleep 60   # a new minute: another validacao/<date> folder and a fresh login limit
+
+      - name: dev.ps1 Validate passes again on the same database (a PC keeps its data)
+        shell: pwsh
+        run: |
+          ./dev.ps1 Validate | Tee-Object validate-again.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Quiet -SimpleMatch 'Validação: 15/15 fluxos ok' validate-again.txt)) { exit 1 }
+
+      - name: Each run left its report, and a failing flow makes the runner exit non-zero
+        run: |
+          test "$(find validacao -mindepth 1 -maxdepth 1 -type d | wc -l)" = 2
+          for run in validacao/*/; do
+            test -f "$run/relatorio/index.html"
+            test -f "$run/resultado.json"
+            test -f "$run/screenshots/03-dashboard.png"
+          done
+          if node e2e/validate.mjs --base-url http://127.0.0.1:9 --out "$RUNNER_TEMP/failed" > failed.txt 2>&1; then
+            cat failed.txt; exit 1
+          fi
+          tail -n 8 failed.txt
+          grep -q 'FALHOU' failed.txt
+          grep -q 'não rodaram' failed.txt
 
       - name: Print the screenshots into the log (base64 tar)
         if: always()
-        working-directory: e2e
         run: |
-          if [ -d screenshots ]; then
+          last=$(find validacao -mindepth 1 -maxdepth 1 -type d 2> /dev/null | sort | tail -n 1)
+          if [ -n "$last" ]; then
             echo "----- BEGIN E2E SCREENSHOTS -----"
-            tar -czf - screenshots | base64 -w 76
+            tar -czf - "$last/screenshots" | base64 -w 76
             echo "----- END E2E SCREENSHOTS -----"
           fi
 
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-screenshots
-          path: |
-            e2e/screenshots
-            e2e/test-results
+          path: validacao
           if-no-files-found: ignore
           retention-days: 14
 
@@ -298,10 +341,10 @@ jobs:
     name: Ecosystem e2e (notifica-api)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # The service is built from its public source (no registry needed).
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           repository: Matheus-Henrique-Santos/notifica-api
           path: .eco/notifica-api
@@ -324,7 +367,7 @@ jobs:
       - name: Start Meus Gastos with ALERTS_DRIVER=notifica-api
         run: docker compose -f compose.yaml -f compose.eco.yaml up -d --build --wait --wait-timeout 300
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -344,7 +387,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eco-e2e-screenshots
           path: |
@@ -363,7 +406,7 @@ jobs:
     name: Dependency audit (high/critical fail)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -383,7 +426,7 @@ jobs:
           if [ -s high.txt ]; then cat high.txt; exit 1; fi
           echo "No high or critical advisories in production PHP dependencies."
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 

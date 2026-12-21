@@ -2,12 +2,14 @@
 
 namespace App\Livewire\Transactions;
 
+use App\Enums\AccountType;
 use App\Enums\TransactionType;
 use App\Finance\AccountBalances;
 use App\Finance\InvalidEntry;
 use App\Finance\InvoiceSummary;
 use App\Finance\Ledger;
 use App\Finance\MonthlySummary;
+use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Livewire\Forms\TransactionForm;
 use App\Models\Account;
@@ -28,11 +30,14 @@ use Livewire\Component;
  */
 class TransactionList extends Component
 {
-    use ShowsFeedback;
+    use ForgetsErrorsOfEditedFields, ShowsFeedback;
 
     public TransactionForm $form;
 
     public bool $showModal = false;
+
+    /** The card whose invoice the expense being edited paid. */
+    public string $paidCardId = '';
 
     #[Url(as: 'mes')]
     public string $month = '';
@@ -184,9 +189,52 @@ class TransactionList extends Component
         }
     }
 
+    /** The expense being edited paid a card invoice: it becomes a transfer to that card. */
+    public function markAsCardPayment(Ledger $ledger): void
+    {
+        $expense = $this->findAuthorized($this->form->transaction->id ?? 0, 'update');
+
+        if (! ctype_digit($this->paidCardId)) {
+            $this->addError('paidCardId', 'Escolha o cartão.');
+
+            return;
+        }
+
+        try {
+            $ledger->markAsCardPayment($this->user(), $expense, (int) $this->paidCardId);
+        } catch (InvalidEntry $e) {
+            $this->addError('paidCardId', $e->getMessage());
+
+            return;
+        }
+
+        $this->closeModal();
+        $this->say("{$expense->description} agora é pagamento de fatura e não conta mais como despesa.");
+    }
+
+    /** The transfer being edited was not a card invoice: the money goes back to being an expense. */
+    public function unmarkCardPayment(Ledger $ledger): void
+    {
+        $transfer = $this->findAuthorized($this->form->transaction->id ?? 0, 'update');
+
+        try {
+            $expense = $ledger->unmarkCardPayment($transfer);
+        } catch (InvalidEntry $e) {
+            $this->complain($e->getMessage());
+            $this->closeModal();
+
+            return;
+        }
+
+        $this->closeModal();
+        $this->say("{$expense->description} voltou a ser uma despesa. Escolha a categoria dela em Editar.");
+    }
+
     public function closeModal(): void
     {
         $this->showModal = false;
+        $this->paidCardId = '';
+        $this->resetErrorBag('paidCardId');
         $this->form->blank();
     }
 
@@ -205,6 +253,7 @@ class TransactionList extends Component
         $selected = $accounts->firstWhere('id', (int) $this->form->accountId);
         $categories = $user->categories()->whereNull('parent_id')->with(['children' => fn ($query) => $query->orderBy('name')])->orderBy('name')->get();
         $balanceByAccount = app(AccountBalances::class)->for($user);
+        $editing = $this->showModal ? $this->form->transaction : null;
 
         return view('livewire.transactions.transaction-list', [
             'monthLabel' => $month->locale('pt_BR')->translatedFormat('F \d\e Y'),
@@ -215,6 +264,10 @@ class TransactionList extends Component
             'total' => array_reduce($accounts->reject->isArchived()->all(), fn (Money $sum, $account) => $sum->add($balanceByAccount[$account->id]), Money::zero()),
             'types' => TransactionType::cases(),
             'paidInvoices' => $this->payableInvoices($accounts->firstWhere('id', (int) $this->form->toAccountId)),
+            'payableCards' => $editing !== null && Ledger::canPayCard($editing)
+                ? $accounts->filter(fn (Account $account): bool => ! $account->isArchived() && $account->billingCycle() !== null)
+                : collect(),
+            'cardPaid' => $editing !== null ? app(Ledger::class)->cardPaidBy($editing) : null,
             'canSplit' => $this->form->transaction === null && $this->form->type === TransactionType::Expense->value && $selected?->billingCycle() !== null,
         ]);
     }
@@ -251,9 +304,18 @@ class TransactionList extends Component
             ->selectRaw('count(case when paid = ? then 1 end) as pending', [false])
             ->first();
 
+        // A credit on a card is not income: its invoice being paid counts in neither total,
+        // a purchase given back lowers the expenses.
+        $credits = $this->filtered($user, $month)
+            ->where('type', TransactionType::Income)
+            ->whereIn('account_id', $user->accounts()->select('id')->where('type', AccountType::CreditCard))
+            ->get(['invoice_payment', 'amount']);
+        $refunds = $credits->reject(fn (Transaction $credit): bool => $credit->invoice_payment);
+        $cents = fn (Transaction $credit): int => $credit->amount->cents;
+
         return new MonthlySummary(
-            Money::fromCents((int) $row->income),
-            Money::fromCents((int) $row->expenses),
+            Money::fromCents((int) $row->income - (int) $credits->sum($cents)),
+            Money::fromCents((int) $row->expenses + (int) $refunds->sum($cents)),
             (int) $row->pending,
         );
     }

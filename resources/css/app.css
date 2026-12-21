@@ -49,7 +49,7 @@
     --color-ink-200: #dde1e1;
     --color-ink-300: #c2c8c8;
     --color-ink-400: #949d9d;
-    --color-ink-500: #6b7575;
+    --color-ink-500: #636d6d; /* lightest one for text: 4.5:1 or more on white, ink-50 and ink-100 */
     --color-ink-600: #535c5c;
     --color-ink-700: #3f4646;
     --color-ink-800: #283030;
@@ -79,7 +79,7 @@
     }
 
     .field-input {
-        @apply block w-full rounded-xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-ink-400 transition focus:border-brand-400 focus:ring-4 focus:ring-brand-100 focus:outline-none;
+        @apply block w-full rounded-xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-ink-500 transition focus:border-brand-400 focus:ring-4 focus:ring-brand-100 focus:outline-none;
     }
 
     .field-input[aria-invalid='true'] {
@@ -88,5 +88,10 @@
 
     .field-error {
         @apply mt-1.5 text-sm text-expense-600;
+    }
+
+    /* Corrected in the browser (resources/js/form-errors.js); the space stays so nothing jumps. */
+    .field-error[data-corrected] {
+        @apply invisible;
     }
 }

@@ -100,6 +100,7 @@ class TransactionForm extends Form
                     description: $this->description,
                     accountId: (int) $this->accountId,
                     categoryId: $this->categoryId !== '' ? (int) $this->categoryId : null,
+                    submissionKey: $this->submissionKey !== '' ? $this->submissionKey : null,
                 ), $installments)[0];
             }
 

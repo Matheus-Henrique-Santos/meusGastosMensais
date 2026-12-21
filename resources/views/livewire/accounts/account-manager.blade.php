@@ -25,7 +25,7 @@
     @else
         <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             @foreach ($accounts as $account)
-                <li wire:key="account-{{ $account->id }}" @class(['card flex flex-col p-5', 'opacity-60' => $account->isArchived()])>
+                <li wire:key="account-{{ $account->id }}" @class(['card flex flex-col p-5', 'bg-ink-50 shadow-none' => $account->isArchived()])>
                     <div class="flex items-start gap-3">
                         <span class="grid size-11 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-600">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-5" aria-hidden="true">

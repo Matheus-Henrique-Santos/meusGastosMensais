@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { DEV_LOGIN, SHOTS_DIR, expectAccessibleScreens, expectFocusedError, expectNoError, selectByText, shot, signIn } from './helpers';
+import { DEV_LOGIN, RECORDING, SHOTS_DIR, expectAccessibleScreens, expectFocusedError, expectNoError, openPhone, selectByText, shot, signIn, video } from './helpers';
 
 /**
  * The main flows of Meus Gastos against the Docker stack, as the development user
@@ -15,7 +15,7 @@ const ACCOUNT = `Conta E2E ${Date.now().toString().slice(-6)}`;
 const MAILPIT_URL = process.env.MAILPIT_URL ?? `http://localhost:${process.env.MAILPIT_PORT ?? '8045'}`;
 const OFX = '../tests/Fixtures/statements/extrato-xml.ofx';
 
-test('the login page refuses a wrong password with a generic message', async ({ page }) => {
+test('the login page refuses a wrong password with a generic message', video('login-recusado'), async ({ page }) => {
     await page.goto('/entrar');
     await shot(page, '01-login');
 
@@ -28,7 +28,7 @@ test('the login page refuses a wrong password with a generic message', async ({ 
     await shot(page, '02-login-error');
 });
 
-test('Matheus signs in by user name and sees the dashboard with the demo books', async ({ page }) => {
+test('Matheus signs in by user name and sees the dashboard with the demo books', video('login-e-painel'), async ({ page }) => {
     await signIn(page, 'matheus');
 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -37,7 +37,7 @@ test('Matheus signs in by user name and sees the dashboard with the demo books',
     await shot(page, '03-dashboard');
 });
 
-test('creates an account and records an expense, a transfer and an income', async ({ page }) => {
+test('creates an account and records an expense, a transfer and an income', video('conta-nova-despesa-transferencia-e-receita'), async ({ page }) => {
     await signIn(page);
 
     await page.goto('/contas');
@@ -100,7 +100,7 @@ test('creates an account and records an expense, a transfer and an income', asyn
     await shot(page, '07-accounts');
 });
 
-test('imports an OFX statement once and recognises it the second time', async ({ page }) => {
+test('imports an OFX statement once and recognises it the second time', video('importar-extrato-ofx'), async ({ page }) => {
     await signIn(page);
 
     for (const round of [1, 2]) {
@@ -122,7 +122,7 @@ test('imports an OFX statement once and recognises it the second time', async ({
     }
 });
 
-test('sets a budget, shows how much of it was spent and removes it', async ({ page }) => {
+test('sets a budget, shows how much of it was spent and removes it', video('orcamento-do-mes'), async ({ page }) => {
     await signIn(page);
 
     await page.goto('/orcamentos');
@@ -148,7 +148,7 @@ test('sets a budget, shows how much of it was spent and removes it', async ({ pa
     await expect(line).toHaveCount(0);
 });
 
-test('confirms a pending charge on the card invoice, on a phone too', async ({ page, browser }) => {
+test('confirms a pending charge on the card invoice, on a phone too', video('cobranca-pendente-na-fatura'), async ({ page, browser }, info) => {
     const charge = `Assinatura ${Date.now().toString().slice(-6)} (e2e)`;
     await signIn(page);
 
@@ -170,8 +170,7 @@ test('confirms a pending charge on the card invoice, on a phone too', async ({ p
     await expect(page.locator('[data-pending]')).toContainText('fora do total até você confirmar');
     await shot(page, '24-card-invoice-pending');
 
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const phone = await context.newPage();
+    const { page: phone, close: closePhone } = await openPhone(browser, info);
     await signIn(phone);
     await phone.goto(page.url());
     await expect(phone.getByRole('button', { name: `Confirmar a cobrança de ${charge}` })).toBeVisible();
@@ -180,13 +179,13 @@ test('confirms a pending charge on the card invoice, on a phone too', async ({ p
     const description = phone.locator('li', { hasText: charge }).getByText(charge);
     expect(await description.evaluate((el) => el.scrollWidth <= el.clientWidth), 'description truncated').toBe(true);
     await shot(phone, '25-mobile-card-invoice-pending');
-    await context.close();
+    await closePhone();
 
     await confirm.click();
     await expect(confirm).toHaveCount(0);
 });
 
-test('an expense is marked as the payment of a card invoice, and taken back', async ({ page }) => {
+test('an expense is marked as the payment of a card invoice, and taken back', video('pagamento-da-fatura'), async ({ page }) => {
     const payment = `Pix do cartão ${Date.now().toString().slice(-6)} (e2e)`;
     await signIn(page);
 
@@ -222,7 +221,7 @@ test('an expense is marked as the payment of a card invoice, and taken back', as
     await expect(edit).toHaveCount(1);
 });
 
-test('a bank linked to the wrong account takes its entries to the right one', async ({ page }) => {
+test('a bank linked to the wrong account takes its entries to the right one', video('banco-religado-a-outra-conta'), async ({ page }) => {
     const right = `Conta certa ${Date.now().toString().slice(-6)}`;
     await signIn(page);
 
@@ -265,7 +264,7 @@ test('a bank linked to the wrong account takes its entries to the right one', as
     await expect(page.getByText('Conexão encerrada.')).toBeVisible();
 });
 
-test('the main screens open without errors', async ({ page }) => {
+test('the main screens open without errors', video('demais-telas'), async ({ page }) => {
     await signIn(page);
 
     for (const [path, name] of [
@@ -283,7 +282,7 @@ test('the main screens open without errors', async ({ page }) => {
     }
 });
 
-test('creates an API token on screen and uses it against the API', async ({ page, request }) => {
+test('creates an API token on screen and uses it against the API', video('token-da-api'), async ({ page, request }) => {
     await signIn(page);
 
     await page.goto('/perfil/tokens');
@@ -329,7 +328,7 @@ async function mailHtml(request: APIRequestContext, query: string): Promise<stri
     return ((await (await request.get(`${MAILPIT_URL}/api/v1/message/${id}`)).json()) as { HTML: string }).HTML;
 }
 
-test('a forgotten password, and a change that signs out the other browser', async ({ page, request, browser }) => {
+test('a forgotten password, and a change that signs out the other browser', video('esqueci-e-trocar-senha'), async ({ page, request, browser }) => {
     const stamp = Date.now().toString().slice(-6);
     const email = `senha${stamp}@example.com`;
     await page.goto('/cadastro');
@@ -401,9 +400,8 @@ test('a forgotten password, and a change that signs out the other browser', asyn
     await other.close();
 });
 
-test('works on a phone screen and signs out', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const page = await context.newPage();
+test('works on a phone screen and signs out', video('uso-no-celular'), async ({ browser }, info) => {
+    const { page, close } = await openPhone(browser, info);
 
     await signIn(page);
     await shot(page, '18-mobile-dashboard');
@@ -423,7 +421,7 @@ test('works on a phone screen and signs out', async ({ browser }) => {
 
     await page.getByRole('button', { name: 'Sair' }).first().click();
     await expect(page).toHaveURL(/\/entrar$/);
-    await context.close();
+    await close();
 });
 
 async function fillLoan(page: Page, term: string): Promise<void> {
@@ -435,7 +433,7 @@ async function fillLoan(page: Page, term: string): Promise<void> {
     await page.getByRole('button', { name: 'Simular' }).click();
 }
 
-test('simulates a 420-month loan and keeps the table header over the rows', async ({ page }) => {
+test('simulates a 420-month loan and keeps the table header over the rows', video('simulador-de-emprestimo'), async ({ page }) => {
     await signIn(page);
     await fillLoan(page, '420');
 
@@ -452,10 +450,10 @@ test('simulates a 420-month loan and keeps the table header over the rows', asyn
     const box = await table.boundingBox();
     expect(Math.abs((header?.y ?? 0) - (box?.y ?? 100)), 'header stuck to the top of the table').toBeLessThan(2);
     await expect(table.locator('tbody tr').last()).toBeInViewport();
-    await table.screenshot({ path: `${SHOTS_DIR}/21-loan-table-scrolled.png` });
+    if (!RECORDING) await table.screenshot({ path: `${SHOTS_DIR}/21-loan-table-scrolled.png` });
 });
 
-test('takes the keyboard focus to the first error, and keeps it on the button without one', async ({ page }) => {
+test('takes the keyboard focus to the first error, and keeps it on the button without one', video('simulador-so-com-o-teclado'), async ({ page }) => {
     await signIn(page);
     await page.goto('/simulador');
 
@@ -478,9 +476,8 @@ test('takes the keyboard focus to the first error, and keeps it on the button wi
     await expect(page.getByRole('region', { name: /Parcelas/ })).toBeFocused();
 });
 
-test('brings the loan result into view and focus on a phone', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const page = await context.newPage();
+test('brings the loan result into view and focus on a phone', video('simulador-no-celular'), async ({ browser }, info) => {
+    const { page, close } = await openPhone(browser, info);
 
     await signIn(page);
     await fillLoan(page, '24');
@@ -506,5 +503,5 @@ test('brings the loan result into view and focus on a phone', async ({ browser }
     const second = page.getByRole('heading', { name: /em 36x a 1,99% a\.m\./ });
     await expect(second).toBeFocused();
     await expect(second).toBeInViewport();
-    await context.close();
+    await close();
 });

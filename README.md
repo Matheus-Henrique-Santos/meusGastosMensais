@@ -171,11 +171,15 @@ Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium d
 
 ```bash
 ./dev.sh validate          # WSL / Linux
+./dev.sh validate video    # grava um vídeo por fluxo, para assistir depois
 ```
 
 ```powershell
 .\dev.ps1 Validate         # Windows (PowerShell 5.1 ou 7)
+.\dev.ps1 Validate Video
 ```
+
+O modo `video` roda os mesmos fluxos mais devagar, com uma pausa em cada tela importante, sem abrir janela nem usar o mouse, e deixa em `validacao/<data>/videos/index.html` os vídeos em ordem (`01-login-recusado.webm`…). Ele não tira prints nem confere acessibilidade; isso fica para a validação normal.
 
 Precisa, além do Docker, do **Node.js 20+** (Windows: `winget install OpenJS.NodeJS.LTS`; WSL: `nvm install --lts`). Na primeira vez o script instala as dependências de `e2e/` e baixa o Chromium do Playwright (~150 MB, alguns minutos); depois a validação leva cerca de um minuto. No WSL, se o Chromium reclamar de biblioteca do sistema: `cd e2e && sudo npx playwright install-deps chromium`, uma vez.
 

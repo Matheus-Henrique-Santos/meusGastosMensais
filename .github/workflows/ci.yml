@@ -299,6 +299,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Select-String -Quiet -SimpleMatch 'Validação: 15/15 fluxos ok' validate-again.txt)) { exit 1 }
 
+      - name: Videos on demand, one flow (./dev.sh validate video records them all)
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/video"
+          node e2e/validate.mjs --base-url http://127.0.0.1:8020 --video --only 'on the card invoice, on a phone too' --out "$out" | tee video.txt
+          grep -q 'Validação: 1/1 fluxos ok' video.txt
+          test "$(ls "$out/videos")" = "$(printf '01-cobranca-pendente-na-fatura-celular.webm\n01-cobranca-pendente-na-fatura.webm\nindex.html')"
+          for file in "$out"/videos/*.webm; do test "$(stat -c %s "$file")" -gt 10000; done
+          grep -q '01-cobranca-pendente-na-fatura.webm' "$out/videos/index.html"
+          test ! -e "$out/falhas"
+          test ! -e "$out/screenshots"
+          if ./dev.sh validate filme; then exit 1; fi
+          # Without the option nothing is recorded.
+          test -z "$(find validacao -name videos)"
+
       - name: Each run left its report, and a failing flow makes the runner exit non-zero
         run: |
           test "$(find validacao -mindepth 1 -maxdepth 1 -type d | wc -l)" = 2

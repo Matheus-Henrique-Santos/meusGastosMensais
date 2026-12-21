@@ -6,12 +6,18 @@
 #   .\dev.ps1 -Acao Logs      acompanha os logs (ex.: -Acao Logs -Servico queue)
 #   .\dev.ps1 -Acao Status    mostra os containers e se o app responde
 #   .\dev.ps1 Validate        sobe se preciso e roda os fluxos no navegador (prints e relatorio em validacao\)
+#   .\dev.ps1 Validate Video  idem, gravando um video por fluxo para assistir depois
 # Se o PowerShell bloquear scripts: powershell -ExecutionPolicy Bypass -File .\dev.ps1
 # Portas: APP_PORT e MAILPIT_PORT no .env (padrao 8020 e 8045), ou antes de rodar:
 #   $env:APP_PORT = '9000'; .\dev.ps1
 param(
+    [Parameter(Position = 0)]
     [ValidateSet('Up', 'Down', 'Reset', 'Logs', 'Status', 'Validate')]
     [string] $Acao = 'Up',
+    # Validate: vazio ou Video.
+    [Parameter(Position = 1)]
+    [ValidateSet('Video')]
+    [string] $SubAcao,
     [string] $Servico,
     [switch] $Sim
 )
@@ -116,16 +122,18 @@ function Start-Stack {
 
 # Argumentos do node para a validacao (e2e\validate.mjs instala o Playwright na 1a vez,
 # roda a suite e2e do CI contra a URL e grava validacao\<data>\).
-function Get-ValidateArguments([string] $BaseUrl) {
-    return , @('e2e/validate.mjs', '--base-url', $BaseUrl)
+function Get-ValidateArguments([string] $BaseUrl, [bool] $ComVideo = $false) {
+    $arguments = @('e2e/validate.mjs', '--base-url', $BaseUrl)
+    if ($ComVideo) { $arguments += '--video' }
+    return , $arguments
 }
 
-function Invoke-Validate {
+function Invoke-Validate([bool] $ComVideo) {
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
         Fail "Node.js nao encontrado (a validacao usa o Playwright). Instale o Node 20+ com 'winget install OpenJS.NodeJS.LTS' e abra outro terminal."
     }
     if (-not (Test-AppAnswer)) { Start-Stack }
-    $arguments = Get-ValidateArguments $Url
+    $arguments = Get-ValidateArguments $Url $ComVideo
     & node @arguments
     exit $LASTEXITCODE
 }
@@ -154,7 +162,7 @@ switch ($Acao) {
         Start-Stack
     }
     'Validate' {
-        Invoke-Validate
+        Invoke-Validate ($SubAcao -eq 'Video')
     }
     'Down' {
         docker compose down

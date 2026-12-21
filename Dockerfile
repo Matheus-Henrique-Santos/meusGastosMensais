@@ -14,7 +14,7 @@ COPY . .
 RUN composer dump-autoload --no-dev --no-scripts --optimize --classmap-authoritative
 
 # ---- Front-end: Tailwind scans the Blade views and Livewire classes -----------
-FROM node:22-alpine AS assets
+FROM node:26-alpine AS assets
 
 WORKDIR /app
 

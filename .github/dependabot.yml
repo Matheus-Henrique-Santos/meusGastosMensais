@@ -52,6 +52,12 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore(deps)
+    # Runtime majors/minors move together with CI and composer.json, not alone.
+    ignore:
+      - dependency-name: php
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: node
+        update-types: [version-update:semver-major]
     groups:
       images:
         patterns: ['*']
@@ -68,3 +74,7 @@ updates:
     groups:
       images:
         patterns: ['*']
+    # A Postgres major cannot open an existing data volume; upgrade it by hand.
+    ignore:
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]

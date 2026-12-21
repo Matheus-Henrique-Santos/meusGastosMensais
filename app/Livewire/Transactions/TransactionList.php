@@ -221,6 +221,8 @@ class TransactionList extends Component
                 return $expense;
             });
         } catch (InvalidEntry $e) {
+            // Rolled back: the form keeps what was typed, the model goes back to what is saved.
+            $this->form->transaction?->refresh();
             $this->addError('paidCardId', $e->getMessage());
 
             return;

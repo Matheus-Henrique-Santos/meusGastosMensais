@@ -151,7 +151,7 @@
                                 @if ($row['duplicate'])
                                     <span class="self-start shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600 sm:self-auto">{{ match (true) { $row['dismissed'] => 'Excluído por você', $row['recorded'] => 'Já lançado', default => 'Já importado' } }}</span>
                                 @elseif ($row['card'])
-                                    <span class="max-w-full self-start truncate rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:max-w-48 sm:shrink-0 sm:self-auto" data-card-payment>Fatura de {{ $row['card'] }}<span class="sr-only">: entra como transferência para o cartão, não como despesa</span></span>
+                                    <span class="self-start rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:max-w-48 sm:shrink-0 sm:self-auto sm:truncate" data-card-payment>Fatura de {{ $row['card'] }}<span class="sr-only">: entra como transferência para o cartão, não como despesa</span></span>
                                 @elseif ($row['category'])
                                     <span class="hidden shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:inline" title="Categoria definida por uma regra">{{ $row['category'] }}</span>
                                 @endif

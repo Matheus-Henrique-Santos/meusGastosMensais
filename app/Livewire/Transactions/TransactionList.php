@@ -21,6 +21,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -96,6 +97,13 @@ class TransactionList extends Component
     {
         if ($this->form->transaction !== null) {
             Gate::authorize('update', $this->form->transaction);
+        }
+
+        // A card chosen in "Pagou a fatura de um cartão?" is what Salvar saves too.
+        if ($this->form->transaction !== null && $this->paidCardId !== '' && Ledger::canPayCard($this->form->transaction)) {
+            $this->markAsCardPayment($ledger);
+
+            return;
         }
 
         $isNew = $this->form->transaction === null;
@@ -189,7 +197,10 @@ class TransactionList extends Component
         }
     }
 
-    /** The expense being edited paid a card invoice: it becomes a transfer to that card. */
+    /**
+     * The expense being edited paid a card invoice: it becomes a transfer to that card. What
+     * was changed in the form is saved first, in the same database transaction.
+     */
     public function markAsCardPayment(Ledger $ledger): void
     {
         $expense = $this->findAuthorized($this->form->transaction->id ?? 0, 'update');
@@ -201,8 +212,17 @@ class TransactionList extends Component
         }
 
         try {
-            $ledger->markAsCardPayment($this->user(), $expense, (int) $this->paidCardId);
+            $expense = DB::transaction(function () use ($ledger, $expense): Transaction {
+                $ledger->lockImports($this->user()->id);
+                $expense = $this->form->isDirty() ? $this->form->persist($this->user(), $ledger) : $expense;
+
+                $ledger->markAsCardPayment($this->user(), $expense, (int) $this->paidCardId);
+
+                return $expense;
+            });
         } catch (InvalidEntry $e) {
+            // Rolled back: the form keeps what was typed, the model goes back to what is saved.
+            $this->form->transaction?->refresh();
             $this->addError('paidCardId', $e->getMessage());
 
             return;
@@ -212,13 +232,21 @@ class TransactionList extends Component
         $this->say("{$expense->description} agora é pagamento de fatura e não conta mais como despesa.");
     }
 
-    /** The transfer being edited was not a card invoice: the money goes back to being an expense. */
+    /**
+     * The transfer being edited was not a card invoice: the money goes back to being an
+     * expense. What was changed in the form is saved first, in the same transaction.
+     */
     public function unmarkCardPayment(Ledger $ledger): void
     {
         $transfer = $this->findAuthorized($this->form->transaction->id ?? 0, 'update');
 
         try {
-            $expense = $ledger->unmarkCardPayment($transfer);
+            $expense = DB::transaction(function () use ($ledger, $transfer): Transaction {
+                $ledger->lockImports($this->user()->id);
+                $transfer = $this->form->isDirty() ? $this->form->persist($this->user(), $ledger) : $transfer;
+
+                return $ledger->unmarkCardPayment($transfer);
+            });
         } catch (InvalidEntry $e) {
             $this->complain($e->getMessage());
             $this->closeModal();

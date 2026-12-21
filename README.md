@@ -167,7 +167,7 @@ Dentro do container, `localhost` é o próprio container. Por isso o endereço p
 
 ### Validar no seu PC
 
-Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), senha esquecida e trocada (com o outro navegador desconectado), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, cobrança pendente confirmada na fatura do cartão (também no celular), despesa marcada e desmarcada como pagamento de fatura, banco religado a outra conta com os lançamentos movidos, as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo (inclusive só com o teclado).
+Um comando sobe a stack (se ainda não estiver no ar) e percorre, num Chromium de verdade, os mesmos fluxos do e2e do CI com o login **Matheus / 123**: login (senha errada e certa), senha esquecida e trocada (com o outro navegador desconectado), conta nova, despesa, transferência e receita com o saldo conferido, importação OFX (a 2ª vez reconhece os repetidos), orçamento, cobrança pendente confirmada na fatura do cartão (também no celular), despesa marcada e desmarcada como pagamento de fatura, pagamento da fatura no extrato do banco entrando como transferência para o cartão (também no celular), banco religado a outra conta com os lançamentos movidos, as demais telas, token de API criado na tela e as permissões dele, uso no celular e o simulador de empréstimo (inclusive só com o teclado).
 
 ```bash
 ./dev.sh validate          # WSL / Linux
@@ -186,7 +186,7 @@ Precisa, além do Docker, do **Node.js 20+** (Windows: `winget install OpenJS.No
 Ao final aparece o resumo e onde está o resultado, numa pasta nova por execução (fora do Git):
 
 ```text
-Validação: 15/15 fluxos ok · 2 pulados (pedem o notifica-api)
+Validação: 16/16 fluxos ok · 2 pulados (pedem o notifica-api)
 Relatório: validacao/2026-12-17_2110/relatorio/index.html
 Prints:    validacao/2026-12-17_2110/screenshots
 ```

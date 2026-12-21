@@ -49,6 +49,14 @@ class TransactionForm extends Form
     /** Renewed each time the form opens blank: a double submit records one entry. */
     public string $submissionKey = '';
 
+    /**
+     * The fields as they were when the edit began, so that "É pagamento de fatura" and
+     * "voltar a ser despesa" know whether there are changes to keep first.
+     *
+     * @var array<string, string|bool>
+     */
+    public array $original = [];
+
     public function blank(?int $accountId = null): void
     {
         $this->resetErrorBag();
@@ -80,6 +88,31 @@ class TransactionForm extends Form
         $this->accountId = (string) $transaction->account_id;
         $this->categoryId = (string) $transaction->category_id;
         $this->paid = $transaction->paid;
+        $this->original = $this->fields();
+    }
+
+    /** Something was changed in the edit and not saved yet. */
+    public function isDirty(): bool
+    {
+        return $this->transaction !== null && $this->fields() !== $this->original;
+    }
+
+    /**
+     * @return array<string, string|bool>
+     */
+    private function fields(): array
+    {
+        return [
+            'type' => $this->type,
+            'description' => trim($this->description),
+            'amount' => $this->amount,
+            'occurredOn' => $this->occurredOn,
+            'accountId' => $this->accountId,
+            'toAccountId' => $this->toAccountId,
+            'categoryId' => $this->categoryId,
+            'invoiceId' => $this->invoiceId,
+            'paid' => $this->paid,
+        ];
     }
 
     public function persist(User $user, Ledger $ledger): Transaction

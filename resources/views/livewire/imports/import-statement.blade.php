@@ -145,15 +145,18 @@
                     @foreach ($rows as $i => $row)
                         <li wire:key="row-{{ $i }}" @class(['flex items-center gap-3 px-4 py-2.5 text-sm', 'bg-ink-50' => $row['duplicate']])>
                             <span class="w-20 shrink-0 text-ink-500 tabular-nums">{{ \Carbon\CarbonImmutable::parse($row['date'])->format('d/m/Y') }}</span>
-                            <span @class(['min-w-0 flex-1 truncate', $row['duplicate'] ? 'text-ink-500' : 'text-ink-800'])>{{ $row['description'] }}</span>
-                            @if ($row['duplicate'])
-                                <span class="shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600">{{ match (true) { $row['dismissed'] => 'Excluído por você', $row['recorded'] => 'Já lançado', default => 'Já importado' } }}</span>
-                            @elseif ($row['card'])
-                                <span class="max-w-40 shrink-0 truncate rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700" title="Entra como transferência para {{ $row['card'] }}, não como despesa">Fatura de {{ $row['card'] }}</span>
-                            @elseif ($row['category'])
-                                <span class="hidden shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:inline" title="Categoria definida por uma regra">{{ $row['category'] }}</span>
-                            @endif
-                            <span @class(['w-28 shrink-0 text-right font-semibold tabular-nums', 'text-ink-500' => $row['duplicate'], 'text-expense-600' => ! $row['duplicate'] && $row['amount'] < 0, 'text-income-600' => ! $row['duplicate'] && $row['amount'] >= 0])>
+                            {{-- On a phone the tag goes under the description, so neither gets squeezed out. --}}
+                            <span class="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                                <span @class(['min-w-0 truncate sm:flex-1', $row['duplicate'] ? 'text-ink-500' : 'text-ink-800'])>{{ $row['description'] }}</span>
+                                @if ($row['duplicate'])
+                                    <span class="self-start shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600 sm:self-auto">{{ match (true) { $row['dismissed'] => 'Excluído por você', $row['recorded'] => 'Já lançado', default => 'Já importado' } }}</span>
+                                @elseif ($row['card'])
+                                    <span class="self-start rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:max-w-48 sm:shrink-0 sm:self-auto sm:truncate" data-card-payment>Fatura de {{ $row['card'] }}<span class="sr-only">: entra como transferência para o cartão, não como despesa</span></span>
+                                @elseif ($row['category'])
+                                    <span class="hidden shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:inline" title="Categoria definida por uma regra">{{ $row['category'] }}</span>
+                                @endif
+                            </span>
+                            <span @class(['shrink-0 whitespace-nowrap text-right font-semibold tabular-nums sm:w-28', 'text-ink-500' => $row['duplicate'], 'text-expense-600' => ! $row['duplicate'] && $row['amount'] < 0, 'text-income-600' => ! $row['duplicate'] && $row['amount'] >= 0])>
                                 {{ \App\Support\Money::fromCents($row['amount'])->format() }}
                             </span>
                         </li>

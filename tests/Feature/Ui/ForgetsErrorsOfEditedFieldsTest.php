@@ -1,9 +1,11 @@
 <?php
 
+use App\Livewire\Imports\ImportStatement;
 use App\Livewire\Profile\ApiTokens;
 use App\Livewire\Transactions\TransactionList;
 use App\Models\Account;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -46,4 +48,19 @@ it('forgets the errors of the items of an edited list', function () {
         ->assertHasErrors('abilities.0')
         ->set('abilities', ['transactions:read'])
         ->assertHasNoErrors(['abilities', 'abilities.0']);
+});
+
+it('forgets the error of a column of the statement once it is chosen again', function () {
+    Livewire::actingAs($this->user)->test(ImportStatement::class)
+        ->set('accountId', (string) $this->account->id)
+        ->set('file', UploadedFile::fake()->createWithContent('extrato.csv', "Data;Histórico;Valor\n01/12/2026;Mercado;-10,00"))
+        ->assertSet('step', 'mapping')
+        ->set('amountColumn', '0')
+        ->call('analyze')
+        ->assertHasErrors('amountColumn')
+        ->set('amountColumn', '2')
+        ->assertHasNoErrors('amountColumn')
+        // Another change on the same step does not bring it back.
+        ->set('hasHeader', false)
+        ->assertHasNoErrors('amountColumn');
 });

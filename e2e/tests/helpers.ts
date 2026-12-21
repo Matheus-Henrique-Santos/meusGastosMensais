@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Browser, type Cookie, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 /** Set by `dev.sh validate video` (see playwright.config.ts). */
 export const RECORDING = process.env.VALIDATE_VIDEO === '1';
@@ -88,12 +88,31 @@ export async function expectNoError(field: Locator, message: string | RegExp): P
     await expect(field).not.toHaveAccessibleDescription(message);
 }
 
+/** Matheus' session, signed in once and reused by the next flows (see signIn). */
+let devSession: Cookie[] | null = null;
+
+/**
+ * Signs in through the login form. The login takes 20 attempts a minute per IP, fewer than the
+ * flows need in a row, so Matheus' session is signed in once and then reused; a session that
+ * ended (a flow signed out) falls back to the form.
+ */
 export async function signIn(page: Page, login = DEV_LOGIN.username, password = DEV_LOGIN.password): Promise<void> {
+    const dev = login === DEV_LOGIN.username && password === DEV_LOGIN.password;
+
+    if (dev && devSession !== null) {
+        await page.context().addCookies(devSession);
+        await page.goto('/painel');
+        if (/\/painel$/.test(page.url())) return;
+        await page.context().clearCookies();
+    }
+
     await page.goto('/entrar');
     await page.getByLabel('E-mail ou usuário').fill(login);
     await page.getByLabel('Senha').fill(password);
     await page.getByRole('button', { name: 'Entrar' }).click();
     await expect(page).toHaveURL(/\/painel$/);
+
+    if (dev) devSession = await page.context().cookies();
 }
 
 /** Picks the first option whose text contains `text` (child categories are indented with "›"). */

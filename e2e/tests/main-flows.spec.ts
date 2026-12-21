@@ -221,6 +221,64 @@ test('an expense is marked as the payment of a card invoice, and taken back', vi
     await expect(edit).toHaveCount(1);
 });
 
+test('the payment of the card in the bank statement comes in as a transfer to the card, on a phone too', video('pagamento-da-fatura-pelo-extrato'), async ({ page, browser }, info) => {
+    const suffix = Date.now().toString().slice(-6);
+    const payment = `Pagamento fatura Cartão Roxo ${suffix}`;
+    await signIn(page);
+
+    // A purchase on the card two months ago: that invoice is closed and still owes it.
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    await page.goto('/lancamentos');
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    const form = page.getByRole('dialog');
+    await form.getByText('Despesa', { exact: true }).click();
+    await form.getByLabel('Descrição').fill(`Loja antiga ${suffix} (e2e)`);
+    await form.getByLabel('Valor').fill('23,45');
+    await selectByText(form.getByLabel('Conta'), 'Cartão Roxo');
+    await form.getByLabel('Data').fill(day(-60));
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(form).toBeHidden();
+
+    const statement = {
+        name: `extrato-${suffix}.ofx`,
+        mimeType: 'application/x-ofx',
+        buffer: Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<?OFX OFXHEADER="200" VERSION="220" SECURITY="NONE" OLDFILEUID="NONE" NEWFILEUID="NONE"?>
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL</CURDEF><BANKTRANLIST>
+<STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>${day(0).replaceAll('-', '')}</DTPOSTED><TRNAMT>-23.45</TRNAMT><FITID>E2E-${suffix}</FITID><NAME>${payment}</NAME></STMTTRN>
+</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
+`),
+    };
+    const preview = async (on: Page) => {
+        await on.goto('/importar');
+        await selectByText(on.getByLabel('Conta do extrato'), ACCOUNT);
+        await on.locator('#import-file').setInputFiles(statement);
+        await on.getByRole('button', { name: 'Conferir lançamentos' }).click();
+        await expect(on.locator('[data-card-payment]')).toHaveText(/^Fatura de Cartão Roxo/);
+    };
+
+    // On a phone the description and the tag share the line without pushing the amount out.
+    const { page: phone, close: closePhone } = await openPhone(browser, info);
+    await signIn(phone);
+    await preview(phone);
+    const row = phone.locator('li', { hasText: payment });
+    await expect(row.getByText('-R$ 23,45')).toBeInViewport();
+    const overflow = await row.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow, 'the line of the statement overflows on a phone').toBeLessThanOrEqual(1);
+    await shot(phone, '33-mobile-import-card-payment');
+    await closePhone();
+
+    await preview(page);
+    await page.getByRole('button', { name: 'Importar 1' }).click();
+    await expect(page.getByText('1 lançamento importado').first()).toBeVisible();
+
+    // One transfer, seen from the bank account and from the card, and not an expense.
+    await page.goto('/lancamentos');
+    await expect(page.getByRole('button', { name: `Editar ${payment}` })).toHaveCount(2);
+    await page.getByRole('button', { name: `Editar ${payment}` }).first().click();
+    await expect(form.getByText('Conta como pagamento da fatura de')).toContainText('Cartão Roxo');
+});
+
 test('a bank linked to the wrong account takes its entries to the right one', video('banco-religado-a-outra-conta'), async ({ page }) => {
     const right = `Conta certa ${Date.now().toString().slice(-6)}`;
     await signIn(page);

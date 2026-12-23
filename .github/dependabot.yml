@@ -1,11 +1,10 @@
-# Weekly dependency updates, grouped so each ecosystem opens at most a couple of PRs.
+# Monthly dependency updates, grouped so each ecosystem opens at most a couple of PRs.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: America/Sao_Paulo
     open-pull-requests-limit: 5
@@ -17,8 +16,7 @@ updates:
   - package-ecosystem: composer
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: America/Sao_Paulo
     open-pull-requests-limit: 5
@@ -32,8 +30,7 @@ updates:
       - /
       - /e2e
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: America/Sao_Paulo
     open-pull-requests-limit: 5
@@ -45,8 +42,7 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: America/Sao_Paulo
     open-pull-requests-limit: 5
@@ -64,8 +60,7 @@ updates:
   - package-ecosystem: docker-compose
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: America/Sao_Paulo
     open-pull-requests-limit: 5

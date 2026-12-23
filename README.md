@@ -6,6 +6,16 @@ Aplicação de finanças pessoais: contas, cartões de crédito, lançamentos, i
 
 As 14 entregas planejadas foram concluídas, cada um com critérios de aceite definidos antes do código, testes e CI verde.
 
+<p align="center">
+  <img src="docs/images/visao-geral.webp" alt="Visão geral com saldo, receitas, despesas, fluxo de caixa, gastos por categoria e evolução do saldo" width="49%">
+  <img src="docs/images/importar-extrato.webp" alt="Conferência da importação de extrato antes de gravar, com lançamentos repetidos ignorados" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/simulador-emprestimo.webp" alt="Simulador de empréstimo com tabela Price, parcelas, juros e renda comprometida" width="66%">
+  <img src="docs/images/visao-geral-celular.webp" alt="Visão geral no celular" width="25%">
+</p>
+<p align="center"><sub>Telas reais do teste de ponta a ponta do CI, com dados fictícios.</sub></p>
+
 ## Funcionalidades
 
 - **Visão geral** com saldo em contas (sem cartões), receitas, despesas e resultado do mês, fluxo de caixa dos últimos 6 meses, gastos por categoria (subcategorias somadas na principal, as maiores e "Outras"), evolução do saldo em 30 dias e o que vence nos próximos 7 dias — gráficos SVG gerados no servidor, com tabela equivalente para leitores de tela.

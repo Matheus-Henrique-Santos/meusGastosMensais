@@ -2,6 +2,7 @@
 
 namespace App\Import;
 
+use App\Enums\TransactionType;
 use App\Finance\Categorizer;
 use App\Finance\Ledger;
 use App\Models\Account;
@@ -55,6 +56,7 @@ class StatementImporter
         $payments = new CardPayments($account);
         $rows = [];
         $seen = [];
+        $joined = [];
 
         foreach ($lines as $index => $line) {
             $key = $keys[$index];
@@ -63,8 +65,13 @@ class StatementImporter
             $payment = $duplicate || $recorded !== null ? null : $payments->cardPaid($line);
             $duplicate = $duplicate || $recorded !== null;
             $category = $duplicate || $payment !== null ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
+            $joins = $duplicate ? null : $this->ledger->joinableExpense($account, $line, $joined);
 
-            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $payment);
+            if ($joins !== null) {
+                $joined[] = $joins->id;
+            }
+
+            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $payment, $joins);
             $seen[$key] = true;
         }
 
@@ -73,10 +80,14 @@ class StatementImporter
 
     /**
      * @param  list<StatementLine>  $lines
+     * @param  array<string, int>|null  $join  the card payments the person confirmed to take an expense
+     *                                         of the bank account along: import key => id of the expense
+     *                                         shown for it (see PreviewRow::$joins). Null for all of
+     *                                         them, as a sync does.
      */
-    public function import(User $user, Account $account, array $lines, string $filename, string $format): ImportBatch
+    public function import(User $user, Account $account, array $lines, string $filename, string $format, ?array $join = null): ImportBatch
     {
-        return DB::transaction(function () use ($user, $account, $lines, $filename, $format): ImportBatch {
+        return DB::transaction(function () use ($user, $account, $lines, $filename, $format, $join): ImportBatch {
             // Each import has to see the payment that the one of the other account wrote.
             $this->ledger->lockImports($account->user_id);
 
@@ -90,13 +101,18 @@ class StatementImporter
             $batch->account()->associate($account);
             $batch->save();
 
-            [$new, $categories, $paid] = [[], [], []];
+            [$new, $categories, $paid, $joins] = [[], [], [], []];
 
             foreach ($rows as $row) {
                 if (! $row->duplicate) {
                     $new[$row->key] = $row->line;
                     $categories[$row->key] = $row->categoryId;
                     $paid[$row->key] = $row->payment;
+
+                    // Only the expense that was shown: a sync in between may have brought a better one.
+                    if ($row->joins !== null && ($join === null || ($join[$row->key] ?? null) === $row->joins->id)) {
+                        $joins[$row->key] = $row->joins->id;
+                    }
                 } elseif ($row->recordedId !== null) {
                     $this->ledger->confirmPayment($account, $row->recordedId, $batch, $row->key);
                 }
@@ -104,9 +120,16 @@ class StatementImporter
 
             // The unique index has the last word: a concurrent import of the same file
             // makes some inserts no-ops, and the counts below reflect that.
-            $imported = $this->ledger->import($user, $account, $batch, $new, array_filter($categories), array_filter($paid));
+            $imported = $this->ledger->import($user, $account, $batch, $new, array_filter($categories), array_filter($paid), $joins);
 
-            $batch->forceFill(['imported_count' => $imported, 'skipped_count' => count($rows) - $imported])->save();
+            // Lines of this file that went in as the transfer of a card payment, on either side.
+            $payments = $new === [] ? 0 : Transaction::query()
+                ->where('import_batch_id', $batch->id)
+                ->where('type', TransactionType::Transfer)
+                ->whereIn('import_key', array_map(strval(...), array_keys($new)))
+                ->count();
+
+            $batch->forceFill(['imported_count' => $imported, 'skipped_count' => count($rows) - $imported, 'payments_count' => $payments])->save();
 
             return $batch;
         });

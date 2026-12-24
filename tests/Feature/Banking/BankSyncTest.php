@@ -168,8 +168,14 @@ it('reads the whole first period again for another account', function () {
         ->call('link', $this->link->id, (string) $right->id)
         ->assertSet('notice', 'Checking → Conta certa. A próxima sincronização traz os últimos 90 dias.')
         ->assertSee('Mover o que já tinha vindo?')
+        ->assertSee('Se deixar, a próxima sincronização traz esses lançamentos de novo, agora para')
         ->call('keepImported')
         ->assertDontSee('Mover o que já tinha vindo?')
+        ->assertSet('notice', "Os lançamentos ficaram em {$this->account->name}. A próxima sincronização traz de novo os mesmos dias para Conta certa: exclua os repetidos de uma das contas.")
+        // Esc on a dialog already gone says nothing more.
+        ->set('notice', null)
+        ->call('keepImported')
+        ->assertSet('notice', null)
         // Choosing the same account again changes nothing.
         ->call('link', $this->link->id, (string) $right->id)
         ->assertSet('problem', null);

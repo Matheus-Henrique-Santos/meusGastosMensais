@@ -87,7 +87,7 @@
 
                 <ul class="divide-y divide-ink-100">
                     @forelse ($items as $item)
-                        <li wire:key="item-{{ $item->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 text-sm sm:flex-nowrap">
+                        <li wire:key="item-{{ $item->id }}" id="invoice-item-{{ $item->id }}" tabindex="-1" class="outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-300 flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 text-sm sm:flex-nowrap">
                             <span class="w-14 shrink-0 text-ink-500 tabular-nums">{{ $item->occurred_on->format('d/m') }}</span>
                             <div class="min-w-0 flex-1">
                                 <p class="truncate font-medium text-ink-900">{{ $item->description }}</p>

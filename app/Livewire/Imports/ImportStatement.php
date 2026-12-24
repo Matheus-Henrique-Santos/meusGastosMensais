@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Support\Money;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -55,8 +56,25 @@ class ImportStatement extends Component
 
     public string $amountColumn = '';
 
-    /** @var list<array{date: string, description: string, amount: int, duplicate: bool, dismissed: bool, recorded: bool, category: string|null, card: string|null}> */
+    /** @var list<array{key: string, date: string, description: string, amount: int, duplicate: bool, dismissed: bool, recorded: bool, category: string|null, card: string|null, joins: array{account: string, category: string|null}|null}> */
     public array $rows = [];
+
+    /**
+     * Card payments that take the expense of the bank account along, by import key: all of
+     * them unless the person unticks one, which then stays as it is on both sides.
+     *
+     * @var array<mixed>
+     */
+    public array $join = [];
+
+    /**
+     * The expense shown for each of those payments, by import key: only that one is joined,
+     * whatever a sync brought meanwhile.
+     *
+     * @var array<string, int>
+     */
+    #[Locked]
+    public array $joinIds = [];
 
     public function updatedFile(): void
     {
@@ -114,9 +132,10 @@ class ImportStatement extends Component
         }
 
         $names = $this->user()->categories()->pluck('name', 'id');
-        $cards = $this->user()->accounts()->pluck('name', 'id');
+        $accounts = $this->user()->accounts()->pluck('name', 'id');
 
         $this->rows = array_map(fn (PreviewRow $row) => [
+            'key' => $row->key,
             'date' => $row->line->date->toDateString(),
             'description' => $row->line->description,
             'amount' => $row->line->amount->cents,
@@ -124,8 +143,21 @@ class ImportStatement extends Component
             'dismissed' => $row->dismissed,
             'recorded' => $row->recordedId !== null,
             'category' => $row->categoryId !== null ? $names[$row->categoryId] ?? null : null,
-            'card' => $row->payment !== null ? $cards[$row->payment->cardId] ?? null : null,
+            'card' => $row->payment !== null ? $accounts[$row->payment->cardId] ?? null : null,
+            'joins' => $row->joins === null ? null : [
+                'account' => (string) ($accounts[$row->joins->account_id] ?? ''),
+                'category' => $row->joins->category_id !== null ? $names[$row->joins->category_id] ?? null : null,
+            ],
         ], $preview);
+        $this->joinIds = [];
+
+        foreach ($preview as $row) {
+            if ($row->joins !== null) {
+                $this->joinIds[$row->key] = $row->joins->id;
+            }
+        }
+
+        $this->join = array_keys($this->joinIds);
         $this->step = 'preview';
     }
 
@@ -138,7 +170,7 @@ class ImportStatement extends Component
         }
 
         try {
-            $batch = $importer->import($this->user(), $account, $lines, $this->file->getClientOriginalName(), $this->format);
+            $batch = $importer->import($this->user(), $account, $lines, $this->file->getClientOriginalName(), $this->format, $this->confirmedJoins());
         } catch (StatementParseError $e) {
             $this->addError('file', $e->getMessage());
 
@@ -153,22 +185,33 @@ class ImportStatement extends Component
         }
 
         $this->restart();
+        $payments = $batch->payments_count === 0 ? '' : ($batch->payments_count === 1
+            ? ' (1 como pagamento de fatura, transferido para o cartão)'
+            : " ({$batch->payments_count} como pagamento de fatura, transferidos para o cartão)");
         $this->say($batch->imported_count === 0
             ? 'Nada novo: os lançamentos deste arquivo já estavam na conta ou foram excluídos por você.'
             : "{$batch->imported_count} ".($batch->imported_count === 1 ? 'lançamento importado' : 'lançamentos importados')
-                ." em {$account->name}".($batch->skipped_count > 0 ? ", {$batch->skipped_count} ignorados (já existiam, foram excluídos por você ou não têm valor)." : '.'));
+                ." em {$account->name}{$payments}".($batch->skipped_count > 0 ? ", {$batch->skipped_count} ignorados (já existiam, foram excluídos por você ou não têm valor)." : '.'));
+    }
+
+    /** @return array<string, int> */
+    private function confirmedJoins(): array
+    {
+        $ticked = array_filter($this->join, fn (mixed $key): bool => is_string($key));
+
+        return array_intersect_key($this->joinIds, array_flip($ticked));
     }
 
     public function back(): void
     {
         $this->step = $this->format === 'csv' ? 'mapping' : 'upload';
-        $this->rows = [];
+        [$this->rows, $this->join, $this->joinIds] = [[], [], []];
     }
 
     public function restart(): void
     {
         $this->file?->delete();
-        $this->reset('file', 'step', 'format', 'columns', 'sample', 'hasHeader', 'dateColumn', 'descriptionColumn', 'amountColumn', 'rows');
+        $this->reset('file', 'step', 'format', 'columns', 'sample', 'hasHeader', 'dateColumn', 'descriptionColumn', 'amountColumn', 'rows', 'join', 'joinIds');
         $this->resetErrorBag();
     }
 
@@ -182,6 +225,8 @@ class ImportStatement extends Component
             'batches' => $user->importBatches()->with('account:id,name')->latest()->limit(8)->get(),
             'newCount' => count($new),
             'newTotal' => Money::fromCents(array_sum(array_column($new, 'amount'))),
+            // What the person will see go in as transfers, not as income or expenses.
+            'paymentsCount' => count(array_filter($new, fn (array $row): bool => $row['card'] !== null || ($row['joins'] !== null && in_array($row['key'], $this->join, true)))),
         ]);
     }
 

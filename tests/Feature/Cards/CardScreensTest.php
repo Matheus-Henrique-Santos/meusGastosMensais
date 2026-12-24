@@ -253,6 +253,8 @@ it('adds up a subscription only once its charge is confirmed, on the invoice and
         ->assertSeeHtml('data-available>R$ 2.000,00<')
         ->call('confirm', $charge->id)
         ->assertSet('notice', 'Cobrança confirmada: Streaming.')
+        ->assertDispatched('focus-item', id: "invoice-item-{$charge->id}")
+        ->assertSeeHtml('id="invoice-item-'.$charge->id.'" tabindex="-1"')
         ->assertDontSeeHtml('data-pending')
         ->assertSeeHtml('data-total>R$ 55,00<')
         ->assertSeeHtml('data-available>R$ 1.945,00<');

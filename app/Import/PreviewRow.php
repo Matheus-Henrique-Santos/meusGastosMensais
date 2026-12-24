@@ -2,6 +2,8 @@
 
 namespace App\Import;
 
+use App\Models\Transaction;
+
 final readonly class PreviewRow
 {
     public function __construct(
@@ -15,5 +17,7 @@ final readonly class PreviewRow
         public ?int $recordedId = null,
         /** The card invoice this line paid: written as a transfer, not an expense. */
         public ?CardPayment $payment = null,
+        /** On a card: the expense of a bank account this payment takes along, when confirmed. */
+        public ?Transaction $joins = null,
     ) {}
 }

@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property int $lines_count
  * @property int $imported_count
  * @property int $skipped_count
+ * @property int $payments_count
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read User $user
@@ -25,7 +26,7 @@ use Illuminate\Support\Carbon;
  */
 class ImportBatch extends Model
 {
-    protected $fillable = ['filename', 'format', 'lines_count', 'imported_count', 'skipped_count'];
+    protected $fillable = ['filename', 'format', 'lines_count', 'imported_count', 'skipped_count', 'payments_count'];
 
     /**
      * @return BelongsTo<User, $this>
@@ -60,6 +61,7 @@ class ImportBatch extends Model
             'lines_count' => 'integer',
             'imported_count' => 'integer',
             'skipped_count' => 'integer',
+            'payments_count' => 'integer',
         ];
     }
 }

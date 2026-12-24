@@ -165,9 +165,16 @@ class BankConnections extends Component
             : ($left === 1 ? '1 repetido continua' : "{$left} repetidos continuam")." em {$before['account']->name}: exclua de lá."));
     }
 
+    /** Also by Esc or a click outside: the person learns what happens next either way. */
     public function keepImported(): void
     {
+        if ($this->moveOffer === null) {
+            return;
+        }
+
+        ['from' => $from, 'to' => $to] = $this->moveOffer;
         $this->moveOffer = null;
+        $this->say("Os lançamentos ficaram em {$from}. A próxima sincronização traz de novo os mesmos dias para {$to}: exclua os repetidos de uma das contas.");
     }
 
     public function sync(int $id): void

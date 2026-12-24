@@ -119,6 +119,9 @@
                             <p class="mt-1 text-sm text-ink-500">
                                 {{ $newCount }} {{ $newCount === 1 ? 'lançamento novo' : 'lançamentos novos' }} somando
                                 <span @class(['font-semibold tabular-nums', 'text-expense-600' => $newTotal->isNegative(), 'text-income-600' => ! $newTotal->isNegative()])>{{ $newTotal->format() }}</span>.
+                                @if ($paymentsCount > 0)
+                                    <span data-payments-count>{{ $paymentsCount === 1 ? '1 é pagamento de fatura' : $paymentsCount.' são pagamento de fatura' }} e {{ $paymentsCount === 1 ? 'entra' : 'entram' }} como transferência.</span>
+                                @endif
                                 @if (count($rows) > $newCount)
                                     {{ count($rows) - $newCount }} {{ count($rows) - $newCount === 1 ? 'será ignorado' : 'serão ignorados' }}: já na conta, excluídos por você ou sem valor.
                                 @endif
@@ -126,6 +129,11 @@
                         @endif
                         @if (array_filter(array_column($rows, 'card')) !== [])
                             <p class="mt-1 text-sm text-ink-500">Pagamento de fatura entra como transferência para o cartão: as compras já contam como despesa lá.</p>
+                        @endif
+                        @if (array_filter(array_column($rows, 'joins')) !== [])
+                            <p id="import-join-help" class="mt-1 max-w-prose text-sm text-ink-500">
+                                Os pagamentos marcados juntam com a despesa que já veio no extrato do banco: os dois viram uma transferência para o cartão, e a categoria da despesa fica guardada para voltar se você desfizer em Lançamentos. Desmarque o que não foi pagamento desta fatura.
+                            </p>
                         @endif
                         @if (in_array(true, array_column($rows, 'dismissed'), true))
                             <p class="mt-1 text-sm text-ink-500">O que você excluiu antes não volta com o arquivo. Se mudou de ideia, lance à mão em Lançamentos.</p>
@@ -150,6 +158,11 @@
                                 <span @class(['min-w-0 truncate sm:flex-1', $row['duplicate'] ? 'text-ink-500' : 'text-ink-800'])>{{ $row['description'] }}</span>
                                 @if ($row['duplicate'])
                                     <span class="self-start shrink-0 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold text-ink-600 sm:self-auto">{{ match (true) { $row['dismissed'] => 'Excluído por você', $row['recorded'] => 'Já lançado', default => 'Já importado' } }}</span>
+                                @elseif ($row['joins'])
+                                    <label class="flex items-start gap-2 self-start text-xs font-semibold text-brand-700 sm:max-w-64 sm:shrink-0 sm:self-auto" data-join>
+                                        <input type="checkbox" wire:model.live="join" value="{{ $row['key'] }}" aria-describedby="import-join-help" class="mt-0.5 size-4 shrink-0 rounded border-ink-300 text-brand-600 focus:ring-brand-200">
+                                        <span>Juntar com a despesa de {{ $row['joins']['account'] }}{{ $row['joins']['category'] ? ' ('.$row['joins']['category'].')' : '' }}</span>
+                                    </label>
                                 @elseif ($row['card'])
                                     <span class="self-start rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:max-w-48 sm:shrink-0 sm:self-auto sm:truncate" data-card-payment>Fatura de {{ $row['card'] }}<span class="sr-only">: entra como transferência para o cartão, não como despesa</span></span>
                                 @elseif ($row['category'])
@@ -172,7 +185,7 @@
                     <p class="truncate font-medium text-ink-800" title="{{ $batch->filename }}">{{ $batch->filename }}</p>
                     <p class="text-xs text-ink-500">
                         {{ $batch->account->name }} · {{ $batch->created_at->format('d/m/Y H:i') }}<br>
-                        {{ $batch->imported_count }} {{ $batch->imported_count === 1 ? 'importado' : 'importados' }}, {{ $batch->skipped_count }} {{ $batch->skipped_count === 1 ? 'ignorado' : 'ignorados' }}
+                        {{ $batch->imported_count }} {{ $batch->imported_count === 1 ? 'importado' : 'importados' }}{{ $batch->payments_count > 0 ? ' ('.$batch->payments_count.' de fatura)' : '' }}, {{ $batch->skipped_count }} {{ $batch->skipped_count === 1 ? 'ignorado' : 'ignorados' }}
                     </p>
                 </div>
             @empty

@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $created_by
  * @property int $account_id
  * @property int|null $category_id
+ * @property int|null $category_before_join_id
  * @property TransactionType $type
  * @property Money $amount
  * @property Carbon $occurred_on

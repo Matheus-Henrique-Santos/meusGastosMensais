@@ -87,6 +87,9 @@
                 em <strong>{{ $moveOffer['from'] }}</strong>. Se {{ $moveOffer['count'] === 1 ? 'ele é' : 'eles são' }} de <strong>{{ $moveOffer['to'] }}</strong>,
                 mova antes de sincronizar: assim nada fica nas duas contas. Categorias e edições vão junto.
             </p>
+            <p class="mt-3 text-sm text-ink-700" data-keep-warning>
+                Se deixar, a próxima sincronização traz {{ $moveOffer['count'] === 1 ? 'esse lançamento' : 'esses lançamentos' }} de novo, agora para <strong>{{ $moveOffer['to'] }}</strong>, e {{ $moveOffer['count'] === 1 ? 'ele fica' : 'eles ficam' }} nas duas contas.
+            </p>
             <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <x-button variant="secondary" wire:click="keepImported">Deixar em {{ $moveOffer['from'] }}</x-button>
                 <x-button wire:click="moveImported" wire:loading.attr="disabled" wire:target="moveImported" autofocus>Mover para {{ $moveOffer['to'] }}</x-button>

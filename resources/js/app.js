@@ -5,3 +5,9 @@ import { manageFormFocus } from './form-focus';
 
 manageFormFocus();
 clearCorrectedErrors();
+
+// A Livewire action that removes the button the person pressed says where the focus goes:
+// otherwise the browser drops it to <body> and the keyboard has to start over.
+window.addEventListener('focus-item', ({ detail }) => {
+    requestAnimationFrame(() => document.getElementById(detail?.id)?.focus());
+});

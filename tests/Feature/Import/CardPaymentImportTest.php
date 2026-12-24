@@ -14,6 +14,7 @@ use App\Livewire\Transactions\TransactionList;
 use App\Models\Account;
 use App\Models\CategorizationRule;
 use App\Models\Category;
+use App\Models\ImportBatch;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
@@ -525,12 +526,116 @@ it('shows in the preview what will become of each payment, rules included', func
         ->assertSee('Fatura de Cartão Roxo')
         ->assertSee('Pagamento de fatura entra como transferência para o cartão')
         ->assertSee('Contas fixas')
+        ->assertSeeHtml('data-payments-count>1 é pagamento de fatura e entra como transferência.<')
         ->call('confirm')
-        ->assertSet('notice', '2 lançamentos importados em Corrente.');
+        ->assertSet('notice', '2 lançamentos importados em Corrente (1 como pagamento de fatura, transferido para o cartão).');
+
+    expect(ImportBatch::query()->latest('id')->first()->payments_count)->toBe(1);
 
     Livewire::test(TransactionList::class)
         ->assertViewHas('summary', fn ($summary) => $summary->expenses->cents === -12000);
 
     Transaction::query()->where('type', TransactionType::Transfer)->update(['import_key' => null]);
     $preview()->assertSee('Já lançado')->assertSee('Já importado');
+});
+
+/*
+| The statement of the card, imported after the one of the bank account, used to turn the
+| expense of the bank into a transfer without a word, and its category was lost.
+*/
+function previewCardStatement(User $user, Account $card, string $csv)
+{
+    return Livewire::actingAs($user)->test(ImportStatement::class)
+        ->set('accountId', (string) $card->id)
+        ->set('file', UploadedFile::fake()->createWithContent('cartao.csv', "Data;Histórico;Valor\n".$csv))
+        ->call('analyze')
+        ->assertHasNoErrors();
+}
+
+it('asks before a card statement takes an expense of the bank account along, ticked by default', function () {
+    // Nothing on this card yet, so the bank statement keeps the payment as an expense.
+    $other = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Azul']);
+    $bills = Category::factory()->for($this->user)->create(['name' => 'Contas fixas']);
+    CategorizationRule::factory()->for($this->user)->for($bills)->create(['contains' => 'fatura']);
+    importLines($this->checking, [['2026-12-10', '-700,00', 'PAGTO FATURA CARTAO AZUL']]);
+    $expense = Transaction::query()->where('account_id', $this->checking->id)->sole();
+    expect($expense->type)->toBe(TransactionType::Expense)->and($expense->category_id)->toBe($bills->id);
+
+    $key = StatementImporter::keys([new StatementLine(CarbonImmutable::parse('2026-12-10'), Money::parse('700,00'), 'PAGAMENTO RECEBIDO')])[0];
+
+    previewCardStatement($this->user, $other, "20/11/2026;Loja;-700,00\n10/12/2026;PAGAMENTO RECEBIDO;700,00")
+        ->assertSee('Juntar com a despesa de Corrente (Contas fixas)')
+        ->assertSee('a categoria da despesa fica guardada para voltar se você desfizer')
+        ->assertSet('join', [$key])
+        ->assertSeeHtml('data-payments-count>1 é pagamento de fatura')
+        ->call('confirm')
+        ->assertSet('notice', '2 lançamentos importados em Cartão Azul (1 como pagamento de fatura, transferido para o cartão).');
+
+    expectOneTransfer($this->checking, $other, 70000);
+    expect($expense->fresh()->category_id)->toBeNull()
+        ->and($expense->fresh()->category_before_join_id)->toBe($bills->id);
+
+    // Taken back in Lançamentos, the expense is what it was, category included.
+    $back = app(Ledger::class)->unmarkCardPayment($expense->fresh());
+
+    expect($back->fresh()->type)->toBe(TransactionType::Expense)
+        ->and($back->fresh()->category_id)->toBe($bills->id)
+        ->and($back->fresh()->category_before_join_id)->toBeNull()
+        ->and(Transaction::query()->where('account_id', $other->id)->where('amount', 70000)->sole()->type)->toBe(TransactionType::Income);
+});
+
+it('leaves both sides as they are when the person unticks the payment', function () {
+    $other = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Azul']);
+    $bills = Category::factory()->for($this->user)->create(['name' => 'Contas fixas']);
+    importLines($this->checking, [['2026-12-10', '-700,00', 'PAGTO FATURA CARTAO AZUL']]);
+    Transaction::query()->where('account_id', $this->checking->id)->update(['category_id' => $bills->id]);
+
+    previewCardStatement($this->user, $other, '10/12/2026;PAGAMENTO RECEBIDO;700,00')
+        ->assertSee('Juntar com a despesa de Corrente')
+        ->set('join', [])
+        ->assertDontSeeHtml('data-payments-count')
+        ->call('confirm')
+        ->assertSet('notice', '1 lançamento importado em Cartão Azul.');
+
+    $expense = Transaction::query()->where('account_id', $this->checking->id)->sole();
+    expect($expense->type)->toBe(TransactionType::Expense)
+        ->and($expense->category_id)->toBe($bills->id)
+        ->and(Transaction::query()->where('type', TransactionType::Transfer)->exists())->toBeFalse()
+        ->and(Transaction::query()->where('account_id', $other->id)->sole()->type)->toBe(TransactionType::Income);
+});
+
+it('joins each confirmed payment with the expense the person saw for it', function () {
+    $other = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Azul']);
+    importLines($this->checking, [['2026-12-09', '-750,00', 'PAGTO FATURA CARTAO AZUL'], ['2026-12-10', '-750,00', 'PAGTO FATURA CARTAO AZUL']]);
+    [$first, $second] = Transaction::query()->where('account_id', $this->checking->id)->orderBy('occurred_on')->get();
+    $line = new StatementLine(CarbonImmutable::parse('2026-12-11'), Money::parse('750,00'), 'PAGAMENTO RECEBIDO');
+    $keys = StatementImporter::keys([$line, $line]);
+
+    // The closest date goes to the first payment, the other expense to the second.
+    previewCardStatement($this->user, $other, "11/12/2026;PAGAMENTO RECEBIDO;750,00\n11/12/2026;PAGAMENTO RECEBIDO;750,00")
+        ->assertSet('join', $keys)
+        ->set('join', [$keys[1]])
+        ->call('confirm');
+
+    // Only the second stayed ticked: it takes the expense shown for it, not the one left free.
+    expect($first->fresh()->type)->toBe(TransactionType::Transfer)
+        ->and($second->fresh()->type)->toBe(TransactionType::Expense);
+});
+
+it('gives the category back when a payment marked by hand is taken back', function () {
+    $bills = Category::factory()->for($this->user)->create(['name' => 'Contas fixas']);
+    $expense = app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Expense,
+        amount: Money::parse('-1.500,00'),
+        occurredOn: CarbonImmutable::parse('2026-12-10'),
+        description: 'Boleto',
+        accountId: $this->checking->id,
+        categoryId: $bills->id,
+    ));
+
+    $ledger = app(Ledger::class);
+    $ledger->markAsCardPayment($this->user, $expense, $this->card->id);
+    expect($expense->fresh()->category_id)->toBeNull();
+
+    expect($ledger->unmarkCardPayment($expense->fresh())->fresh()->category_id)->toBe($bills->id);
 });

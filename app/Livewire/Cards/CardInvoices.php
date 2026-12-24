@@ -80,6 +80,8 @@ class CardInvoices extends Component
         $ledger->setPaid($transaction, true);
 
         $this->say("Cobrança confirmada: {$transaction->description}.");
+        // The button is gone with the charge confirmed: the focus goes back to its line.
+        $this->dispatch('focus-item', id: "invoice-item-{$transaction->id}");
     }
 
     public function openPayment(): void

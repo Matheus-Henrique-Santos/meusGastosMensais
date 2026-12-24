@@ -255,6 +255,7 @@ test('the payment of the card in the bank statement comes in as a transfer to th
         await on.locator('#import-file').setInputFiles(statement);
         await on.getByRole('button', { name: 'Conferir lançamentos' }).click();
         await expect(on.locator('[data-card-payment]')).toHaveText(/^Fatura de Cartão Roxo/);
+        await expect(on.locator('[data-payments-count]')).toHaveText('1 é pagamento de fatura e entra como transferência.');
     };
 
     // On a phone the description and the tag share the line without pushing the amount out.
@@ -273,6 +274,7 @@ test('the payment of the card in the bank statement comes in as a transfer to th
     await preview(page);
     await page.getByRole('button', { name: 'Importar 1' }).click();
     await expect(page.getByText('1 lançamento importado').first()).toBeVisible();
+    await expect(page.getByText('(1 como pagamento de fatura, transferido para o cartão)').first()).toBeVisible();
 
     // One transfer, seen from the bank account and from the card, and not an expense.
     await page.goto('/lancamentos');

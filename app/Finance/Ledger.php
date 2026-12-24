@@ -114,8 +114,11 @@ class Ledger
      * @param  array<string, StatementLine>  $lines  keyed by import key
      * @param  array<string, int>  $categories  category id by import key (from the person's rules)
      * @param  array<string, CardPayment>  $paid  what each line paid, by import key (see CardPayments)
+     * @param  array<string, int>|null  $join  on a card, the expense of a bank account that each payment
+     *                                         takes along, as confirmed by the person (see
+     *                                         joinableExpense); null to look for it here
      */
-    public function import(User $user, Account $account, ImportBatch $batch, array $lines, array $categories = [], array $paid = []): int
+    public function import(User $user, Account $account, ImportBatch $batch, array $lines, array $categories = [], array $paid = [], ?array $join = null): int
     {
         if ($account->user_id !== $user->id) {
             throw InvalidEntry::unknownAccount();
@@ -187,7 +190,9 @@ class Ledger
         }
 
         foreach ($payments as $key => $line) {
-            $this->joinExpense($account, $line, (string) $key);
+            if ($join === null || isset($join[(string) $key])) {
+                $this->joinExpense($account, $line, (string) $key, $join[(string) $key] ?? null);
+            }
         }
 
         usort($toCards, fn (array $a, array $b): int => $a[0]['occurred_on'] <=> $b[0]['occurred_on']);
@@ -329,12 +334,13 @@ class Ledger
             [$expense, $credit] = $this->legs($transfer);
 
             if ($credit->import_key !== null || $credit->invoice_payment) {
-                $credit->forceFill(['type' => TransactionType::Income, 'transfer_id' => null, 'invoice_payment' => true])->save();
+                $credit->forceFill(['type' => TransactionType::Income, 'transfer_id' => null, 'invoice_payment' => true, 'category_id' => $credit->category_before_join_id, 'category_before_join_id' => null])->save();
             } else {
                 $credit->delete();
             }
 
-            $expense->forceFill(['type' => TransactionType::Expense, 'transfer_id' => null])->save();
+            // With the category it had before the payment took it (gone, if deleted meanwhile).
+            $expense->forceFill(['type' => TransactionType::Expense, 'transfer_id' => null, 'category_id' => $expense->category_before_join_id, 'category_before_join_id' => null])->save();
 
             if ($expense->paid) {
                 $this->expensesRecorded($expense->user_id, [CarbonImmutable::parse($expense->occurred_on)]);
@@ -463,7 +469,7 @@ class Ledger
      * that the card confirms it, both become one transfer. Nothing happens when it is not
      * clear which expense it was (see CardPayments).
      */
-    private function joinExpense(Account $card, StatementLine $line, string $key): void
+    private function joinExpense(Account $card, StatementLine $line, string $key, ?int $expenseId = null): void
     {
         $credit = Transaction::query()->where('account_id', $card->id)->where('import_key', $key)->whereNull('transfer_id')->first();
 
@@ -471,19 +477,8 @@ class Ledger
             return;
         }
 
-        $expenses = CardPayments::near(Transaction::query(), $line->date)
-            ->where('user_id', $card->user_id)
-            ->where('type', TransactionType::Expense)
-            ->where('paid', true)
-            ->where('amount', -$line->amount->cents)
-            // Typed in by hand, it is what the person says it is.
-            ->whereNotNull('import_key')
-            ->whereHas('account', fn ($query) => $query->where('type', '!=', AccountType::CreditCard))
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get();
-
-        $expense = CardPayments::expenseOf($card, $line, $expenses);
+        // The one the person saw and confirmed, and only while it still fits.
+        $expense = $this->expenseToJoin($card, $line, lock: true, only: $expenseId);
 
         if ($expense === null) {
             return;
@@ -495,11 +490,48 @@ class Ledger
     }
 
     /**
+     * The expense of a bank account that this payment, read from the statement of the card,
+     * would take along when imported (see joinExpense): shown for the person to confirm.
+     *
+     * @param  list<int>  $except  expenses already taken by other lines of the same statement
+     */
+    public function joinableExpense(Account $card, StatementLine $line, array $except = []): ?Transaction
+    {
+        if ($card->billingCycle() === null || $line->amount->isNegative() || ! $this->paysInvoice($card, TransactionType::Income, $line->description)) {
+            return null;
+        }
+
+        return $this->expenseToJoin($card, $line, except: $except);
+    }
+
+    /** @param  list<int>  $except */
+    private function expenseToJoin(Account $card, StatementLine $line, array $except = [], bool $lock = false, ?int $only = null): ?Transaction
+    {
+        $expenses = CardPayments::near(Transaction::query(), $line->date)
+            ->where('user_id', $card->user_id)
+            ->where('type', TransactionType::Expense)
+            ->where('paid', true)
+            ->where('amount', -$line->amount->cents)
+            // Typed in by hand, it is what the person says it is.
+            ->whereNotNull('import_key')
+            ->whereHas('account', fn ($query) => $query->where('type', '!=', AccountType::CreditCard))
+            ->whereKeyNot($except)
+            ->when($only !== null, fn ($query) => $query->whereKey($only))
+            ->orderBy('id')
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->get();
+
+        return CardPayments::expenseOf($card, $line, $expenses);
+    }
+
+    /**
      * An entry becomes one side of a transfer, on the invoice it already paid. A credit of the
      * card stays marked as a payment, which tells it from a side written here (see unmarkCardPayment).
+     * Its category is kept aside, to come back if the person takes the payment back.
      */
     private function becomeLeg(Transaction $transaction, string $transferId): void
     {
+        $transaction->category_before_join_id = $transaction->category_id;
         $transaction->category()->dissociate();
         $transaction->forceFill(['type' => TransactionType::Transfer, 'transfer_id' => $transferId])->save();
     }

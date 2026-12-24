@@ -657,7 +657,7 @@ it('gives the category back when a payment marked by hand is taken back', functi
     $bills = Category::factory()->for($this->user)->create(['name' => 'Contas fixas']);
     $expense = app(Ledger::class)->save($this->user, new Entry(
         type: TransactionType::Expense,
-        amount: Money::parse('-1.500,00'),
+        amount: Money::parse('1.500,00'),
         occurredOn: CarbonImmutable::parse('2026-12-10'),
         description: 'Boleto',
         accountId: $this->checking->id,

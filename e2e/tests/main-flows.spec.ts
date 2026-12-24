@@ -342,6 +342,25 @@ test('the main screens open without errors', video('demais-telas'), async ({ pag
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
         await shot(page, name);
     }
+
+    // A 419 (session gone, or the page older than a deploy): Portuguese, not Livewire's English dialog.
+    // Laravel 13 lets a same-origin request without a session through, so the answer is simulated.
+    await page.goto('/categorias');
+    let dialogs = 0;
+    page.on('dialog', (dialog) => {
+        dialogs += 1;
+        void dialog.dismiss();
+    });
+    await page.route(/\/livewire[^/]*\/update/, (route) => route.fulfill({ status: 419, body: '' }));
+    await page.getByRole('button', { name: 'Nova categoria' }).first().click();
+    const expired = page.getByRole('alert').filter({ hasText: 'Esta página expirou.' });
+    await expect(expired).toBeVisible();
+    await expect(expired.getByRole('button', { name: 'Recarregar' })).toBeFocused();
+    expect(dialogs, 'Livewire showed its own dialog for the 419').toBe(0);
+    await shot(page, '16b-page-expired');
+    await page.unroute(/\/livewire[^/]*\/update/);
+    await expired.getByRole('button', { name: 'Recarregar' }).click();
+    await expect(expired).toBeHidden();
 });
 
 test('creates an API token on screen and uses it against the API', video('token-da-api'), async ({ page, request }) => {

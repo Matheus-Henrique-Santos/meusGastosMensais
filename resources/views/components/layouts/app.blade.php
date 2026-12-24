@@ -95,5 +95,11 @@
             </main>
         </div>
     </div>
+    {{-- Shown by resources/js/session-expired.js when a Livewire action gets a 419 (session or page
+         out of date). Last in the page, so it never comes before the page's own content. --}}
+    <div id="session-expired" role="alert" hidden class="fixed inset-x-0 top-0 z-50 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 border-b border-expense-100 bg-expense-50 px-4 py-3 text-sm text-expense-700 shadow-sm [&[hidden]]:hidden">
+        <p class="max-w-prose"><strong>Esta página expirou.</strong> Ela ficou aberta por muito tempo ou o sistema foi atualizado, e a última ação não foi feita. Recarregue para continuar.</p>
+        <x-button>Recarregar</x-button>
+    </div>
 </body>
 </html>

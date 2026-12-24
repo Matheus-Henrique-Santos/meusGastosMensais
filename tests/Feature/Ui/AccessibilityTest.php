@@ -106,3 +106,11 @@ it('shows a visible label for the household name', function () {
         ->assertOk()
         ->assertSee('<label for="household-name" class="field-label">Nome da família</label>', escape: false);
 });
+
+it('has the notice in Portuguese for a page that expired while open, last in the page', function () {
+    $this->actingAs($this->user)->get(route('categories.index'))
+        ->assertOk()
+        ->assertSee('<div id="session-expired" role="alert" hidden', false)
+        ->assertSee('Esta página expirou.')
+        ->assertSeeInOrder(['</main>', 'id="session-expired"'], false);
+});

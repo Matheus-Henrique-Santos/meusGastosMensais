@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Support\Money;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -62,9 +63,18 @@ class ImportStatement extends Component
      * Card payments that take the expense of the bank account along, by import key: all of
      * them unless the person unticks one, which then stays as it is on both sides.
      *
-     * @var list<string>
+     * @var array<mixed>
      */
     public array $join = [];
+
+    /**
+     * The expense shown for each of those payments, by import key: only that one is joined,
+     * whatever a sync brought meanwhile.
+     *
+     * @var array<string, int>
+     */
+    #[Locked]
+    public array $joinIds = [];
 
     public function updatedFile(): void
     {
@@ -139,7 +149,15 @@ class ImportStatement extends Component
                 'category' => $row->joins->category_id !== null ? $names[$row->joins->category_id] ?? null : null,
             ],
         ], $preview);
-        $this->join = array_values(array_map(fn (array $row): string => $row['key'], array_filter($this->rows, fn (array $row): bool => $row['joins'] !== null)));
+        $this->joinIds = [];
+
+        foreach ($preview as $row) {
+            if ($row->joins !== null) {
+                $this->joinIds[$row->key] = $row->joins->id;
+            }
+        }
+
+        $this->join = array_keys($this->joinIds);
         $this->step = 'preview';
     }
 
@@ -152,7 +170,7 @@ class ImportStatement extends Component
         }
 
         try {
-            $batch = $importer->import($this->user(), $account, $lines, $this->file->getClientOriginalName(), $this->format, array_values(array_filter($this->join, is_string(...))));
+            $batch = $importer->import($this->user(), $account, $lines, $this->file->getClientOriginalName(), $this->format, $this->confirmedJoins());
         } catch (StatementParseError $e) {
             $this->addError('file', $e->getMessage());
 
@@ -176,16 +194,24 @@ class ImportStatement extends Component
                 ." em {$account->name}{$payments}".($batch->skipped_count > 0 ? ", {$batch->skipped_count} ignorados (já existiam, foram excluídos por você ou não têm valor)." : '.'));
     }
 
+    /** @return array<string, int> */
+    private function confirmedJoins(): array
+    {
+        $ticked = array_filter($this->join, fn (mixed $key): bool => is_string($key));
+
+        return array_intersect_key($this->joinIds, array_flip($ticked));
+    }
+
     public function back(): void
     {
         $this->step = $this->format === 'csv' ? 'mapping' : 'upload';
-        [$this->rows, $this->join] = [[], []];
+        [$this->rows, $this->join, $this->joinIds] = [[], [], []];
     }
 
     public function restart(): void
     {
         $this->file?->delete();
-        $this->reset('file', 'step', 'format', 'columns', 'sample', 'hasHeader', 'dateColumn', 'descriptionColumn', 'amountColumn', 'rows', 'join');
+        $this->reset('file', 'step', 'format', 'columns', 'sample', 'hasHeader', 'dateColumn', 'descriptionColumn', 'amountColumn', 'rows', 'join', 'joinIds');
         $this->resetErrorBag();
     }
 

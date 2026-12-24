@@ -334,13 +334,13 @@ class Ledger
             [$expense, $credit] = $this->legs($transfer);
 
             if ($credit->import_key !== null || $credit->invoice_payment) {
-                $credit->forceFill(['type' => TransactionType::Income, 'transfer_id' => null, 'invoice_payment' => true, 'category_id' => $credit->category_before_join_id, 'category_before_join_id' => null])->save();
+                $credit->forceFill(['type' => TransactionType::Income, 'transfer_id' => null, 'invoice_payment' => true, 'category_id' => $this->categoryBack($credit, CategoryKind::Income), 'category_before_join_id' => null])->save();
             } else {
                 $credit->delete();
             }
 
             // With the category it had before the payment took it (gone, if deleted meanwhile).
-            $expense->forceFill(['type' => TransactionType::Expense, 'transfer_id' => null, 'category_id' => $expense->category_before_join_id, 'category_before_join_id' => null])->save();
+            $expense->forceFill(['type' => TransactionType::Expense, 'transfer_id' => null, 'category_id' => $this->categoryBack($expense, CategoryKind::Expense), 'category_before_join_id' => null])->save();
 
             if ($expense->paid) {
                 $this->expensesRecorded($expense->user_id, [CarbonImmutable::parse($expense->occurred_on)]);
@@ -348,6 +348,22 @@ class Ledger
 
             return $expense;
         });
+    }
+
+    /** The category the entry had before it became a leg, if it is still of that person and kind. */
+    private function categoryBack(Transaction $transaction, CategoryKind $kind): ?int
+    {
+        if ($transaction->category_before_join_id === null) {
+            return null;
+        }
+
+        $id = Category::query()
+            ->where('user_id', $transaction->user_id)
+            ->where('kind', $kind)
+            ->whereKey($transaction->category_before_join_id)
+            ->value('id');
+
+        return $id === null ? null : (int) $id;
     }
 
     /** Whether an entry may turn out to be a card invoice being paid: a whole expense of a bank account. */

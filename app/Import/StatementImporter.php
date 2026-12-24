@@ -80,9 +80,10 @@ class StatementImporter
 
     /**
      * @param  list<StatementLine>  $lines
-     * @param  list<string>|null  $join  import keys of the card payments the person confirmed to take
-     *                                   an expense of the bank account along (see PreviewRow::$joins);
-     *                                   null for all of them, as a sync does
+     * @param  array<string, int>|null  $join  the card payments the person confirmed to take an expense
+     *                                         of the bank account along: import key => id of the expense
+     *                                         shown for it (see PreviewRow::$joins). Null for all of
+     *                                         them, as a sync does.
      */
     public function import(User $user, Account $account, array $lines, string $filename, string $format, ?array $join = null): ImportBatch
     {
@@ -108,7 +109,8 @@ class StatementImporter
                     $categories[$row->key] = $row->categoryId;
                     $paid[$row->key] = $row->payment;
 
-                    if ($row->joins !== null && ($join === null || in_array($row->key, $join, true))) {
+                    // Only the expense that was shown: a sync in between may have brought a better one.
+                    if ($row->joins !== null && ($join === null || ($join[$row->key] ?? null) === $row->joins->id)) {
                         $joins[$row->key] = $row->joins->id;
                     }
                 } elseif ($row->recordedId !== null) {

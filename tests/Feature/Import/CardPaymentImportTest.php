@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\CategoryKind;
 use App\Enums\TransactionType;
 use App\Finance\Dashboard\DashboardReport;
 use App\Finance\Entry;
@@ -620,6 +621,36 @@ it('joins each confirmed payment with the expense the person saw for it', functi
     // Only the second stayed ticked: it takes the expense shown for it, not the one left free.
     expect($first->fresh()->type)->toBe(TransactionType::Transfer)
         ->and($second->fresh()->type)->toBe(TransactionType::Expense);
+});
+
+it('joins nothing but the expense that was shown, even if a better one arrived meanwhile', function () {
+    $other = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Azul']);
+    importLines($this->checking, [['2026-12-10', '-700,00', 'DEB AUT FATURA']]);
+    $shown = Transaction::query()->where('account_id', $this->checking->id)->sole();
+
+    $preview = previewCardStatement($this->user, $other, '10/12/2026;PAGAMENTO RECEBIDO;700,00')
+        ->assertSet('joinIds', fn (array $ids): bool => array_values($ids) === [$shown->id]);
+
+    // Another tab brings, before the confirmation, an expense that names the card.
+    importLines($this->checking, [['2026-12-10', '-700,00', 'PAGTO FATURA CARTAO AZUL']]);
+    $preview->call('confirm');
+
+    expect(Transaction::query()->where('type', TransactionType::Transfer)->exists())->toBeFalse()
+        ->and($shown->fresh()->type)->toBe(TransactionType::Expense);
+});
+
+it('does not give back a category that changed kind or is gone', function () {
+    $other = Account::factory()->for($this->user)->creditCard()->create(['name' => 'Cartão Azul']);
+    $bills = Category::factory()->for($this->user)->create(['name' => 'Contas fixas']);
+    importLines($this->checking, [['2026-12-10', '-700,00', 'PAGTO FATURA CARTAO AZUL']]);
+    $expense = Transaction::query()->where('account_id', $this->checking->id)->sole();
+    $expense->forceFill(['category_id' => $bills->id])->save();
+    importLines($other, [['2026-11-20', '-700,00', 'Loja'], ['2026-12-10', '700,00', 'PAGAMENTO RECEBIDO']]);
+    expect($expense->fresh()->category_before_join_id)->toBe($bills->id);
+
+    $bills->forceFill(['kind' => CategoryKind::Income])->save();
+
+    expect(app(Ledger::class)->unmarkCardPayment($expense->fresh())->fresh()->category_id)->toBeNull();
 });
 
 it('gives the category back when a payment marked by hand is taken back', function () {

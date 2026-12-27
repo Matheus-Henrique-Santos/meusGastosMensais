@@ -57,10 +57,25 @@ class StatementImporter
         $rows = [];
         $seen = [];
         $joined = [];
+        $duplicates = [];
 
         foreach ($lines as $index => $line) {
             $key = $keys[$index];
-            $duplicate = isset($existing[$key]) || isset($dismissed[$key]) || isset($seen[$key]) || $line->amount->isZero();
+            $duplicates[$index] = isset($existing[$key]) || isset($dismissed[$key]) || isset($seen[$key]) || $line->amount->isZero();
+            $seen[$key] = true;
+        }
+
+        // What each line may claim (a payment of the card, the other side to join) is handed out
+        // in the order of CardPayments::claimOrder, not the order of the file: the line that names
+        // the card takes the payment before a power bill of the same amount does.
+        $order = array_map(fn (StatementLine $line): array => $payments->claimOrder($line), $lines);
+        $indexes = array_keys($lines);
+        usort($indexes, fn (int $a, int $b): int => [$order[$a], $a] <=> [$order[$b], $b]);
+
+        foreach ($indexes as $index) {
+            $line = $lines[$index];
+            $key = $keys[$index];
+            $duplicate = $duplicates[$index];
             $recorded = $duplicate ? null : $payments->recorded($line);
             $payment = $duplicate || $recorded !== null ? null : $payments->cardPaid($line);
             $duplicate = $duplicate || $recorded !== null;
@@ -76,11 +91,12 @@ class StatementImporter
                 $joined[] = $joins->id;
             }
 
-            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $payment, $joins);
-            $seen[$key] = true;
+            $rows[$index] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $payment, $joins);
         }
 
-        return $rows;
+        ksort($rows);
+
+        return array_values($rows);
     }
 
     /**

@@ -69,8 +69,8 @@ class ImportStatement extends Component
     public array $join = [];
 
     /**
-     * The expense shown for each of those payments, by import key: only that one is joined,
-     * whatever a sync brought meanwhile.
+     * The other side shown for each of those payments (expense of the bank account or payment
+     * in the card), by import key: only that one is joined, whatever a sync brought meanwhile.
      *
      * @var array<string, int>
      */

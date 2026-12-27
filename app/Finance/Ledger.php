@@ -108,16 +108,18 @@ class Ledger
      * On a credit card, a payment read from the statement goes on the invoice it pays, not
      * on the one open on its date (see settlePayments).
      *
-     * A line that paid a card invoice ($paid) is written as a transfer to that card. The
+     * A line that paid a card invoice ($paid) is written as a transfer to that card, joined
+     * with the payment the card's statement already brought when the person confirmed it. The
      * other way round, a payment in the card's statement takes along the expense that an
      * earlier import of the bank account left without a card.
      *
      * @param  array<string, StatementLine>  $lines  keyed by import key
      * @param  array<string, int>  $categories  category id by import key (from the person's rules)
      * @param  array<string, CardPayment>  $paid  what each line paid, by import key (see CardPayments)
-     * @param  array<string, int>|null  $join  on a card, the expense of a bank account that each payment
-     *                                         takes along, as confirmed by the person (see
-     *                                         joinableExpense); null to look for it here
+     * @param  array<string, int>|null  $join  the other side each line takes along, as confirmed by the
+     *                                         person: on a card, the expense of a bank account (see
+     *                                         joinableExpense); on a bank account, the payment in the
+     *                                         card (see joinableCredit). Null to look for it here
      */
     public function import(User $user, Account $account, ImportBatch $batch, array $lines, array $categories = [], array $paid = [], ?array $join = null): int
     {
@@ -220,17 +222,17 @@ class Ledger
      * already on the card, read from its own statement, the two become one transfer.
      *
      * @param  array<string, mixed>  $row  the line, ready to insert as an expense; its category is
-     *                                      kept aside, to come back if the person takes it back
+     *                                     kept aside, to come back if the person takes it back
      * @param  int|false|null  $creditId  the payment of the card to join: null for any that fits,
      *                                    false for none (a new side is written on the card)
      */
     private function importCardPayment(User $user, array $row, StatementLine $line, Account $card, ?int $invoiceId, int|false|null $creditId = null): int
     {
         $transferId = (string) Str::uuid();
-        $leg = ['type' => TransactionType::Transfer->value, 'category_id' => null, 'category_before_join_id' => $row['category_id'], 'transfer_id' => $transferId] + $row;
+        $out = ['type' => TransactionType::Transfer->value, 'category_id' => null, 'category_before_join_id' => $row['category_id'], 'transfer_id' => $transferId] + $row;
 
         // The unique index has the last word here too: imported meanwhile, nothing to pair.
-        if (Transaction::query()->insertOrIgnore([$leg]) === 0) {
+        if (Transaction::query()->insertOrIgnore([$out]) === 0) {
             return 0;
         }
 
@@ -538,10 +540,11 @@ class Ledger
     }
 
     /**
-     * The person confirms that a payment a sync brought to the card is the expense of a bank
-     * account it was shown with (see BankSync): both become one transfer, the expense keeping
-     * its category aside for the undo. False, with nothing changed, when either was joined,
-     * edited or deleted meanwhile, or the expense no longer fits the payment.
+     * The person confirms that a payment of the card is the expense of a bank account it was
+     * shown with (see BankSync), whichever of the two a sync brought: both become one transfer,
+     * the expense keeping its category aside for the undo. The payment may also have been typed
+     * in on the card. False, with nothing changed, when either was joined, edited or deleted
+     * meanwhile, or the expense no longer fits the payment.
      */
     public function joinCardPayment(Transaction $credit, int $expenseId): bool
     {
@@ -553,7 +556,6 @@ class Ledger
                 ->whereNull('transfer_id')
                 ->where('type', TransactionType::Income)
                 ->where('invoice_payment', true)
-                ->whereNotNull('import_key')
                 ->with('account')
                 ->lockForUpdate()
                 ->first();

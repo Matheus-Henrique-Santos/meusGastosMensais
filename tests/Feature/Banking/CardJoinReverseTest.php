@@ -214,3 +214,69 @@ it('joins only the payment of the card that was shown', function () {
 
     expect($payment->type)->toBe(TransactionType::Transfer)->and($leg->transfer_id)->toBe($payment->transfer_id);
 });
+
+it('joins a payment the person typed in on the card', function () {
+    $this->credit->delete();
+    $typed = app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Income,
+        amount: Money::parse('700,00'),
+        occurredOn: CarbonImmutable::parse('2026-12-11'),
+        description: 'Pagamento da fatura',
+        accountId: $this->card->id,
+    ));
+    expect($typed->fresh()->invoice_payment)->toBeTrue()->and($typed->import_key)->toBeNull();
+
+    app(BankSync::class)->sync($this->connection);
+    expect(PendingCardJoin::query()->sole()->credit_id)->toBe($typed->id);
+
+    Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->call('joinCardPayment', PendingCardJoin::query()->sole()->id)
+        ->assertSet('problem', null);
+
+    expect($typed->fresh()->transfer_id)->not->toBeNull()->toBe(($this->bankPayment)()->transfer_id);
+
+    // Taken back, the payment typed in stays on the card as it was.
+    app(Ledger::class)->unmarkCardPayment(($this->bankPayment)());
+    expect($typed->fresh()->type)->toBe(TransactionType::Income);
+});
+
+it('asks once for each payment when two of the same amount come in', function () {
+    app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Expense,
+        amount: Money::parse('700,00'),
+        occurredOn: CarbonImmutable::parse('2026-11-25'),
+        description: 'Loja',
+        accountId: $this->card->id,
+    ));
+    app(StatementImporter::class)->import($this->user, $this->card, [
+        new StatementLine(CarbonImmutable::parse('2026-12-13'), Money::parse('700,00'), 'PAGAMENTO RECEBIDO', 'c-9'),
+    ], 'fatura.csv', 'csv');
+    $this->provider->lines['bank'] = [
+        new StatementLine(CarbonImmutable::parse('2026-12-10'), Money::parse('-700,00'), 'PAGTO FATURA CARTAO AZUL', 'b-1'),
+        new StatementLine(CarbonImmutable::parse('2026-12-13'), Money::parse('-700,00'), 'PAGTO FATURA CARTAO AZUL', 'b-3'),
+    ];
+
+    app(BankSync::class)->sync($this->connection);
+
+    $pairs = PendingCardJoin::query()->orderBy('id')->get();
+
+    expect($pairs)->toHaveCount(2)
+        ->and($pairs->pluck('credit_id')->unique())->toHaveCount(2)
+        ->and($pairs->pluck('expense_id')->unique())->toHaveCount(2)
+        ->and(Transaction::query()->where('type', TransactionType::Transfer)->exists())->toBeFalse();
+});
+
+it('never matches the payment of a card of someone else', function () {
+    $stranger = User::factory()->create();
+    $theirs = Account::factory()->for($stranger)->creditCard(closingDay: 3, dueDay: 10)->create(['name' => 'Cartão Azul']);
+    app(StatementImporter::class)->import($stranger, $theirs, [
+        new StatementLine(CarbonImmutable::parse('2026-12-10'), Money::parse('700,00'), 'PAGAMENTO RECEBIDO'),
+    ], 'fatura.csv', 'csv');
+    $this->credit->delete();
+
+    app(BankSync::class)->sync($this->connection);
+
+    expect(PendingCardJoin::query()->count())->toBe(0)
+        ->and(Transaction::query()->where('account_id', $theirs->id)->sole()->type)->toBe(TransactionType::Income)
+        ->and(Transaction::query()->where('account_id', $this->card->id)->where('type', TransactionType::Transfer)->sole()->transfer_id)->toBe(($this->bankPayment)()->transfer_id);
+});

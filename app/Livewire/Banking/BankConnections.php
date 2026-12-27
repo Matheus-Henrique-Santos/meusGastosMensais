@@ -178,7 +178,7 @@ class BankConnections extends Component
         $this->say("Os lançamentos ficaram em {$from}. A próxima sincronização traz de novo os mesmos dias para {$to}: exclua os repetidos de uma das contas.");
     }
 
-    /** The payment a sync brought to the card is the expense of the bank account: one transfer. */
+    /** The payment in the card is the expense of the bank account a sync matched it with: one transfer. */
     public function joinCardPayment(int $id, Ledger $ledger): void
     {
         $pending = $this->findPending($id);

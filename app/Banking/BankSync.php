@@ -139,7 +139,7 @@ class BankSync
             ->pluck('id', 'import_key');
 
         // Deleted since the preview, the expense has nothing left to join (and would break the insert).
-        $expenses = array_flip(Transaction::query()->whereKey(array_values($joins))->pluck('id')->all());
+        $expenses = array_flip(Transaction::query()->whereKey(array_values($joins))->sharedLock()->pluck('id')->all());
         $rows = [];
 
         foreach ($joins as $key => $expenseId) {
@@ -154,7 +154,7 @@ class BankSync
     /**
      * Payments brought by these connections still waiting for the person, oldest first.
      *
-     * @param  list<int>  $connections
+     * @param  array<int, int|string>  $connections
      * @return Collection<int, PendingCardJoin>
      */
     public function awaitingConfirmation(array $connections): Collection

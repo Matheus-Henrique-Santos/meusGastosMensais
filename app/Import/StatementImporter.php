@@ -65,12 +65,33 @@ class StatementImporter
             $seen[$key] = true;
         }
 
-        // What each line may claim (a payment of the card, the other side to join) is handed out
-        // in the order of CardPayments::claimOrder, not the order of the file: the line that names
-        // the card takes the payment before a power bill of the same amount does.
-        $order = array_map(fn (StatementLine $line): array => $payments->claimOrder($line), $lines);
+        // Lines of the same amount that may pay a card take their turns in the order of
+        // CardPayments::claimOrder, not the order of the file: the line that names the card takes
+        // the payment before a power bill of the same amount does. Only among themselves: a line
+        // of another amount keeps its place, as a partial payment must not eat what the invoice
+        // still owes before the line that pays all of it.
         $indexes = array_keys($lines);
-        usort($indexes, fn (int $a, int $b): int => [$order[$a], $a] <=> [$order[$b], $b]);
+        $groups = [];
+
+        foreach ($lines as $index => $line) {
+            if (! $duplicates[$index]) {
+                $order = $payments->claimOrder($line);
+
+                if ($order[0] < CardPayments::NOT_A_PAYMENT) {
+                    $groups[$line->amount->cents][$index] = $order;
+                }
+            }
+        }
+
+        foreach ($groups as $group) {
+            $places = array_keys($group);
+            $turns = $places;
+            usort($turns, fn (int $a, int $b): int => [$group[$a], $a] <=> [$group[$b], $b]);
+
+            foreach ($places as $i => $place) {
+                $indexes[$place] = $turns[$i];
+            }
+        }
 
         foreach ($indexes as $index) {
             $line = $lines[$index];

@@ -173,3 +173,38 @@ it('without a name, joins the line dated closest to the payment of the card', fu
     expect($rows[0]->joins?->id)->toBe($this->credit->id)
         ->and($rows[1]->joins)->toBeNull();
 });
+
+it('does not let a smaller line that names the card eat what the invoice owes before the one paying all of it', function () {
+    $this->credit->delete();
+    app(Ledger::class)->save($this->user, new Entry(
+        type: TransactionType::Expense,
+        amount: Money::parse('800,00'),
+        occurredOn: CarbonImmutable::parse('2026-11-21'),
+        description: 'Outra loja',
+        accountId: $this->card->id,
+    ));
+
+    app(StatementImporter::class)->import($this->user, $this->checking, [
+        new StatementLine(CarbonImmutable::parse('2026-12-05'), Money::parse('-1500,00'), 'PAGTO FATURA CARTAO'),
+        new StatementLine(CarbonImmutable::parse('2026-12-15'), Money::parse('-300,00'), 'PAG CARTAO AZUL'),
+    ], 'extrato.csv', 'csv');
+
+    expect(($this->line)('PAGTO FATURA CARTAO')->type)->toBe(TransactionType::Transfer)
+        ->and(($this->line)('PAG CARTAO AZUL')->type)->toBe(TransactionType::Expense);
+});
+
+it('leaves a line of the bank account that was already imported out of the turns', function () {
+    app(StatementImporter::class)->import($this->user, $this->checking, [
+        new StatementLine(CarbonImmutable::parse('2026-12-10'), Money::parse('-700,00'), 'PAG FATURA CARTAO AZUL', 'f-1'),
+    ], 'extrato.csv', 'csv');
+
+    $rows = app(StatementImporter::class)->preview($this->checking, [
+        new StatementLine(CarbonImmutable::parse('2026-12-09'), Money::parse('-700,00'), 'FATURA LUZ', 'f-2'),
+        new StatementLine(CarbonImmutable::parse('2026-12-10'), Money::parse('-700,00'), 'PAG FATURA CARTAO AZUL', 'f-1'),
+    ]);
+
+    expect($rows[1]->duplicate)->toBeTrue()
+        ->and($rows[0]->payment)->toBeNull()
+        ->and($rows[0]->joins)->toBeNull()
+        ->and($rows[0]->categoryId)->toBe($this->bills->id);
+});

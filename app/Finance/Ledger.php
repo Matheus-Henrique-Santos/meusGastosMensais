@@ -506,6 +506,46 @@ class Ledger
     }
 
     /**
+     * The person confirms that a payment a sync brought to the card is the expense of a bank
+     * account it was shown with (see BankSync): both become one transfer, the expense keeping
+     * its category aside for the undo. False, with nothing changed, when either was joined,
+     * edited or deleted meanwhile, or the expense no longer fits the payment.
+     */
+    public function joinCardPayment(Transaction $credit, int $expenseId): bool
+    {
+        return DB::transaction(function () use ($credit, $expenseId): bool {
+            $this->lockImports($credit->user_id);
+
+            $credit = Transaction::query()
+                ->whereKey($credit->id)
+                ->whereNull('transfer_id')
+                ->where('type', TransactionType::Income)
+                ->where('invoice_payment', true)
+                ->whereNotNull('import_key')
+                ->with('account')
+                ->lockForUpdate()
+                ->first();
+
+            if ($credit === null || ! $credit->account->isCreditCard()) {
+                return false;
+            }
+
+            $line = new StatementLine(CarbonImmutable::parse($credit->occurred_on), $credit->amount, $credit->description);
+            $expense = $this->expenseToJoin($credit->account, $line, lock: true, only: $expenseId);
+
+            if ($expense === null) {
+                return false;
+            }
+
+            $transferId = (string) Str::uuid();
+            $this->becomeLeg($expense, $transferId);
+            $this->becomeLeg($credit, $transferId);
+
+            return true;
+        });
+    }
+
+    /**
      * The expense of a bank account that this payment, read from the statement of the card,
      * would take along when imported (see joinExpense): shown for the person to confirm.
      *

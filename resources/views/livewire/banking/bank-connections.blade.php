@@ -74,6 +74,40 @@
                             @endforeach
                         </ul>
                     @endif
+
+                    @php($joins = $sync->awaitingConfirmation($connection))
+                    @if ($joins->isNotEmpty())
+                        <div class="mt-4 rounded-xl border border-brand-100 bg-brand-50 p-4" data-card-joins>
+                            <h3 class="text-sm font-semibold text-ink-900" id="card-joins-{{ $connection->id }}">
+                                {{ $joins->count() === 1 ? '1 pagamento de fatura para confirmar' : $joins->count().' pagamentos de fatura para confirmar' }}
+                            </h3>
+                            <p class="mt-1 text-sm text-ink-700">A sincronização trouxe o pagamento no cartão e achou na conta uma despesa do mesmo valor. Se for o mesmo dinheiro, junte: vira uma transferência para o cartão e deixa de contar como despesa. Nada muda até você escolher.</p>
+                            <ul role="list" aria-labelledby="card-joins-{{ $connection->id }}" class="mt-3 divide-y divide-brand-100">
+                                @foreach ($joins as $join)
+                                    <li wire:key="card-join-{{ $join->id }}" class="flex flex-col gap-3 py-3 sm:flex-row sm:items-center">
+                                        <div class="min-w-0 flex-1 text-sm">
+                                            <p class="font-medium text-ink-900">
+                                                <span class="tabular-nums">{{ $join->credit->amount->format() }}</span> pagos em {{ $join->credit->account->name }} em {{ $join->credit->occurred_on->format('d/m/Y') }}
+                                            </p>
+                                            <p class="mt-0.5 break-words text-ink-600">
+                                                Despesa “{{ $join->expense->description }}” de {{ $join->expense->account->name }} em {{ $join->expense->occurred_on->format('d/m/Y') }}{{ $join->expense->category ? ', em '.$join->expense->category->name : '' }}
+                                            </p>
+                                        </div>
+                                        <div class="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
+                                            <x-button variant="secondary" wire:click="keepCardPaymentApart({{ $join->id }})" wire:loading.attr="disabled" wire:target="keepCardPaymentApart({{ $join->id }}), joinCardPayment({{ $join->id }})"
+                                                      aria-label="Deixar separados o pagamento de {{ $join->credit->amount->format() }} e a despesa {{ $join->expense->description }}">
+                                                Deixar separados
+                                            </x-button>
+                                            <x-button wire:click="joinCardPayment({{ $join->id }})" wire:loading.attr="disabled" wire:target="keepCardPaymentApart({{ $join->id }}), joinCardPayment({{ $join->id }})"
+                                                      aria-label="Juntar o pagamento de {{ $join->credit->amount->format() }} com a despesa {{ $join->expense->description }}">
+                                                Juntar
+                                            </x-button>
+                                        </div>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
                 </section>
             @endforeach
         </div>

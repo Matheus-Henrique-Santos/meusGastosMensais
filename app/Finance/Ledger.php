@@ -14,6 +14,7 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\CreditCardInvoice;
 use App\Models\ImportBatch;
+use App\Models\PendingCardJoin;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
 use App\Models\User;
@@ -590,6 +591,9 @@ class Ledger
         $transaction->category_before_join_id = $transaction->category_id;
         $transaction->category()->dissociate();
         $transaction->forceFill(['type' => TransactionType::Transfer, 'transfer_id' => $transferId])->save();
+
+        // Joined, here or by hand: a pair a sync left waiting is settled, also if undone later.
+        PendingCardJoin::query()->where('credit_id', $transaction->id)->orWhere('expense_id', $transaction->id)->delete();
     }
 
     /**

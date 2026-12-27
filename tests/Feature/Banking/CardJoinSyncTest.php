@@ -139,35 +139,59 @@ it('keeps both as they came when the person says they are apart, for good', func
     expect(PendingCardJoin::query()->count())->toBe(0);
 });
 
-it('says nothing was joined when the person already did it by hand', function () {
+it('settles the pair joined by hand, and does not ask again after the undo', function () {
     app(BankSync::class)->sync($this->connection);
     $pending = PendingCardJoin::query()->sole();
+    $component = Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->assertSee('1 pagamento de fatura para confirmar');
 
     // Marked as the card payment in Lançamentos: the payment of the card becomes its other side.
     app(Ledger::class)->markAsCardPayment($this->user, $this->expense->fresh(), $this->card->id);
     $transfer = $this->expense->fresh()->transfer_id;
 
-    $component = Livewire::actingAs($this->user)->test(BankConnections::class)
-        ->assertDontSee('pagamento de fatura para confirmar');
-
-    $component->call('joinCardPayment', $pending->id)
-        ->assertSet('problem', 'Nada foi juntado: o pagamento ou a despesa mudou desde a sincronização. Confira os dois na lista de lançamentos.');
-
-    expect($this->expense->fresh()->transfer_id)->toBe($transfer)
-        ->and(cardCredit($this->card)->transfer_id)->toBe($transfer)
+    expect(cardCredit($this->card)->transfer_id)->toBe($transfer)
         ->and(PendingCardJoin::query()->count())->toBe(0);
 
     $component->call('joinCardPayment', $pending->id)
+        ->assertSet('problem', 'Este pagamento já foi resolvido em outra tela.')
+        ->call('keepCardPaymentApart', $pending->id)
         ->assertSet('problem', 'Este pagamento já foi resolvido em outra tela.');
+
+    expect($this->expense->fresh()->transfer_id)->toBe($transfer);
+
+    // Taken back by hand, it is what the person decided: the connections page stays quiet.
+    app(Ledger::class)->unmarkCardPayment($this->expense->fresh());
+
+    Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->assertDontSee('pagamento de fatura para confirmar');
 });
 
 it('does not join an expense that changed since the sync', function () {
     app(BankSync::class)->sync($this->connection);
+    $pending = PendingCardJoin::query()->sole();
     Transaction::query()->whereKey($this->expense->id)->update(['amount' => -65000]);
 
-    expect(app(Ledger::class)->joinCardPayment(cardCredit($this->card), $this->expense->id))->toBeFalse()
-        ->and($this->expense->fresh()->type)->toBe(TransactionType::Expense)
-        ->and(cardCredit($this->card)->transfer_id)->toBeNull();
+    Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->call('joinCardPayment', $pending->id)
+        ->assertSet('problem', 'Nada foi juntado: o pagamento ou a despesa mudou desde a sincronização. Confira os dois na lista de lançamentos.')
+        ->assertDontSee('pagamento de fatura para confirmar');
+
+    expect($this->expense->fresh()->type)->toBe(TransactionType::Expense)
+        ->and(cardCredit($this->card)->transfer_id)->toBeNull()
+        ->and(PendingCardJoin::query()->count())->toBe(0);
+});
+
+it('counts every pair waiting', function () {
+    $second = Account::factory()->for($this->user)->create(['name' => 'Poupança']);
+    app(StatementImporter::class)->import($this->user, $second, [
+        new StatementLine(CarbonImmutable::parse('2026-12-15'), Money::parse('-300,00'), 'PAGTO FATURA CARTAO AZUL'),
+    ], 'extrato.csv', 'csv');
+    $this->provider->lines['card'][] = new StatementLine(CarbonImmutable::parse('2026-12-15'), Money::parse('300,00'), 'PAGAMENTO RECEBIDO', 'c-3');
+
+    app(BankSync::class)->sync($this->connection);
+
+    Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->assertSee('2 pagamentos de fatura para confirmar');
 });
 
 it('lets only the owner of the connection decide', function () {

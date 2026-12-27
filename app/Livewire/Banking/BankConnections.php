@@ -192,6 +192,12 @@ class BankConnections extends Component
         $joined = $ledger->joinCardPayment($pending->credit, $pending->expense_id);
         $pending->delete();
 
+        if (! $joined && $this->joinedTogether($pending)) {
+            $this->complain('Este pagamento já foi resolvido em outra tela.');
+
+            return;
+        }
+
         if (! $joined) {
             $this->complain('Nada foi juntado: o pagamento ou a despesa mudou desde a sincronização. Confira os dois na lista de lançamentos.');
 
@@ -206,7 +212,10 @@ class BankConnections extends Component
     {
         $pending = $this->findPending($id);
 
-        if ($pending === null) {
+        if ($pending === null || ! PendingCardJoin::query()->whereKey($pending->id)->open()->exists()) {
+            $pending?->delete();
+            $this->complain('Este pagamento já foi resolvido em outra tela.');
+
             return;
         }
 
@@ -246,17 +255,27 @@ class BankConnections extends Component
         $banking = app(BankingManager::class);
         $user = $this->user();
 
+        $connections = $user->bankConnections()
+            ->with(['links' => fn ($query) => $query->orderBy('id')])
+            ->orderByRaw('case when status = ? then 1 else 0 end', [ConnectionStatus::Disconnected->value])
+            ->latest('id')
+            ->get();
+
         return view('livewire.banking.bank-connections', [
-            'connections' => $user->bankConnections()
-                ->with(['links' => fn ($query) => $query->orderBy('id')])
-                ->orderByRaw('case when status = ? then 1 else 0 end', [ConnectionStatus::Disconnected->value])
-                ->latest('id')
-                ->get(),
+            'connections' => $connections,
+            'cardJoins' => app(BankSync::class)->awaitingConfirmation($connections->modelKeys())->groupBy('bank_connection_id'),
             'accounts' => $user->accounts()->whereNull('archived_at')->orderBy('name')->get(['id', 'name']),
             'providers' => collect($banking->providers())->mapWithKeys(fn (string $provider) => [$provider => $banking->label($provider)]),
             'banking' => $banking,
-            'sync' => app(BankSync::class),
         ]);
+    }
+
+    /** Joined by a click a moment before, or by hand: credit and expense are one transfer. */
+    private function joinedTogether(PendingCardJoin $pending): bool
+    {
+        $transfer = Transaction::query()->whereKey($pending->credit_id)->value('transfer_id');
+
+        return $transfer !== null && Transaction::query()->whereKey($pending->expense_id)->where('transfer_id', $transfer)->exists();
     }
 
     private function findPending(int $id): ?PendingCardJoin

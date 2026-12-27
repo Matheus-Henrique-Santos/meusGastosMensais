@@ -138,10 +138,12 @@ class BankSync
             ->whereNull('transfer_id')
             ->pluck('id', 'import_key');
 
+        // Deleted since the preview, the expense has nothing left to join (and would break the insert).
+        $expenses = array_flip(Transaction::query()->whereKey(array_values($joins))->pluck('id')->all());
         $rows = [];
 
         foreach ($joins as $key => $expenseId) {
-            if (isset($credits[(string) $key])) {
+            if (isset($credits[(string) $key], $expenses[$expenseId])) {
                 $rows[] = ['bank_connection_id' => $connection->id, 'credit_id' => $credits[(string) $key], 'expense_id' => $expenseId, 'created_at' => now()];
             }
         }
@@ -150,14 +152,15 @@ class BankSync
     }
 
     /**
-     * Payments brought by this connection still waiting for the person, oldest first.
+     * Payments brought by these connections still waiting for the person, oldest first.
      *
+     * @param  list<int>  $connections
      * @return Collection<int, PendingCardJoin>
      */
-    public function awaitingConfirmation(BankConnection $connection): Collection
+    public function awaitingConfirmation(array $connections): Collection
     {
         return PendingCardJoin::query()
-            ->where('bank_connection_id', $connection->id)
+            ->whereIn('bank_connection_id', $connections)
             ->open()
             ->with(['credit.account', 'expense.account', 'expense.category'])
             ->orderBy('id')

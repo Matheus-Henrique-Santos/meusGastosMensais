@@ -75,7 +75,7 @@
                         </ul>
                     @endif
 
-                    @php($joins = $sync->awaitingConfirmation($connection))
+                    @php($joins = $cardJoins->get($connection->id, collect()))
                     @if ($joins->isNotEmpty())
                         <div class="mt-4 rounded-xl border border-brand-100 bg-brand-50 p-4" data-card-joins>
                             <h3 class="text-sm font-semibold text-ink-900" id="card-joins-{{ $connection->id }}">

@@ -12,6 +12,7 @@ use App\Jobs\SyncBankConnection;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\BankAccountLink;
 use App\Models\BankConnection;
+use App\Models\PendingCardJoin;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
@@ -177,6 +178,51 @@ class BankConnections extends Component
         $this->say("Os lançamentos ficaram em {$from}. A próxima sincronização traz de novo os mesmos dias para {$to}: exclua os repetidos de uma das contas.");
     }
 
+    /** The payment a sync brought to the card is the expense of the bank account: one transfer. */
+    public function joinCardPayment(int $id, Ledger $ledger): void
+    {
+        $pending = $this->findPending($id);
+
+        if ($pending === null) {
+            $this->complain('Este pagamento já foi resolvido em outra tela.');
+
+            return;
+        }
+
+        $joined = $ledger->joinCardPayment($pending->credit, $pending->expense_id);
+        $pending->delete();
+
+        if (! $joined && $this->joinedTogether($pending)) {
+            $this->complain('Este pagamento já foi resolvido em outra tela.');
+
+            return;
+        }
+
+        if (! $joined) {
+            $this->complain('Nada foi juntado: o pagamento ou a despesa mudou desde a sincronização. Confira os dois na lista de lançamentos.');
+
+            return;
+        }
+
+        $this->say("Juntados: \"{$pending->expense->description}\" de {$pending->expense->account->name} virou a transferência que pagou {$pending->credit->account->name}. Para desfazer, abra o lançamento e escolha \"Não é, voltar a ser despesa\".");
+    }
+
+    /** Not the same money: both stay as they came, and no sync asks again. */
+    public function keepCardPaymentApart(int $id): void
+    {
+        $pending = $this->findPending($id);
+
+        if ($pending === null || ! PendingCardJoin::query()->whereKey($pending->id)->open()->exists()) {
+            $pending?->delete();
+            $this->complain('Este pagamento já foi resolvido em outra tela.');
+
+            return;
+        }
+
+        $pending->delete();
+        $this->say("Ficaram separados: a despesa continua em {$pending->expense->account->name} e o pagamento em {$pending->credit->account->name}. Se mudar de ideia, abra a despesa e escolha \"É pagamento de fatura\".");
+    }
+
     public function sync(int $id): void
     {
         $connection = $this->findAuthorized($id, 'update');
@@ -209,16 +255,40 @@ class BankConnections extends Component
         $banking = app(BankingManager::class);
         $user = $this->user();
 
+        $connections = $user->bankConnections()
+            ->with(['links' => fn ($query) => $query->orderBy('id')])
+            ->orderByRaw('case when status = ? then 1 else 0 end', [ConnectionStatus::Disconnected->value])
+            ->latest('id')
+            ->get();
+
         return view('livewire.banking.bank-connections', [
-            'connections' => $user->bankConnections()
-                ->with(['links' => fn ($query) => $query->orderBy('id')])
-                ->orderByRaw('case when status = ? then 1 else 0 end', [ConnectionStatus::Disconnected->value])
-                ->latest('id')
-                ->get(),
+            'connections' => $connections,
+            'cardJoins' => app(BankSync::class)->awaitingConfirmation($connections->modelKeys())->groupBy('bank_connection_id'),
             'accounts' => $user->accounts()->whereNull('archived_at')->orderBy('name')->get(['id', 'name']),
             'providers' => collect($banking->providers())->mapWithKeys(fn (string $provider) => [$provider => $banking->label($provider)]),
             'banking' => $banking,
         ]);
+    }
+
+    /** Joined by a click a moment before, or by hand: credit and expense are one transfer. */
+    private function joinedTogether(PendingCardJoin $pending): bool
+    {
+        $transfer = Transaction::query()->whereKey($pending->credit_id)->value('transfer_id');
+
+        return $transfer !== null && Transaction::query()->whereKey($pending->expense_id)->where('transfer_id', $transfer)->exists();
+    }
+
+    private function findPending(int $id): ?PendingCardJoin
+    {
+        $pending = PendingCardJoin::query()->with(['connection', 'credit.account', 'expense.account'])->find($id);
+
+        if ($pending === null) {
+            return null;
+        }
+
+        Gate::authorize('update', $pending->connection);
+
+        return $pending;
     }
 
     private function findAuthorized(int $id, string $ability): BankConnection

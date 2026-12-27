@@ -12,7 +12,10 @@ use App\Models\Account;
 use App\Models\BankAccountLink;
 use App\Models\BankConnection;
 use App\Models\ImportBatch;
+use App\Models\PendingCardJoin;
+use App\Models\Transaction;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,6 +24,9 @@ use Illuminate\Support\Facades\DB;
  * categorisation rules as an uploaded file. Each sync re-reads a few days before the
  * last one to catch late postings; the unique import keys make that overlap harmless,
  * so running it twice, or a webhook arriving mid-sync, never duplicates anything.
+ *
+ * Nobody looks at a preview here: a payment brought to a card that seems to be an expense
+ * already in a bank account waits for the person (PendingCardJoin) instead of joining it.
  */
 class BankSync
 {
@@ -102,10 +108,63 @@ class BankSync
         return DB::transaction(function () use ($connection, $link, $account, $lines): int {
             $this->ledger->lockImports($account->user_id);
 
-            return BankAccountLink::query()->whereKey($link->id)->where('account_id', $account->id)->exists()
-                ? $this->importer->import($connection->user, $account, $lines, $this->batchName($connection, $link), 'api')->imported_count
-                : 0;
+            if (! BankAccountLink::query()->whereKey($link->id)->where('account_id', $account->id)->exists()) {
+                return 0;
+            }
+
+            [$batch, $joins] = $this->importer->importForReview($connection->user, $account, $lines, $this->batchName($connection, $link), 'api');
+            $this->awaitConfirmation($connection, $account, $joins);
+
+            return $batch->imported_count;
         });
+    }
+
+    /**
+     * A payment that came to a card and the expense of a bank account it seems to be stay
+     * apart until the person says they are the same money (see BankConnections): a power bill
+     * paid by direct debit on the same day may look just like it.
+     *
+     * @param  array<string, int>  $joins  import key of the payment => id of the expense
+     */
+    private function awaitConfirmation(BankConnection $connection, Account $account, array $joins): void
+    {
+        if ($joins === []) {
+            return;
+        }
+
+        $credits = Transaction::query()
+            ->where('account_id', $account->id)
+            ->whereIn('import_key', array_map(strval(...), array_keys($joins)))
+            ->whereNull('transfer_id')
+            ->pluck('id', 'import_key');
+
+        // Deleted since the preview, the expense has nothing left to join (and would break the insert).
+        $expenses = array_flip(Transaction::query()->whereKey(array_values($joins))->sharedLock()->pluck('id')->all());
+        $rows = [];
+
+        foreach ($joins as $key => $expenseId) {
+            if (isset($credits[(string) $key], $expenses[$expenseId])) {
+                $rows[] = ['bank_connection_id' => $connection->id, 'credit_id' => $credits[(string) $key], 'expense_id' => $expenseId, 'created_at' => now()];
+            }
+        }
+
+        PendingCardJoin::query()->insertOrIgnore($rows);
+    }
+
+    /**
+     * Payments brought by these connections still waiting for the person, oldest first.
+     *
+     * @param  array<int, int|string>  $connections
+     * @return Collection<int, PendingCardJoin>
+     */
+    public function awaitingConfirmation(array $connections): Collection
+    {
+        return PendingCardJoin::query()
+            ->whereIn('bank_connection_id', $connections)
+            ->open()
+            ->with(['credit.account', 'expense.account', 'expense.category'])
+            ->orderBy('id')
+            ->get();
     }
 
     /**

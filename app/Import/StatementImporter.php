@@ -83,11 +83,34 @@ class StatementImporter
      * @param  array<string, int>|null  $join  the card payments the person confirmed to take an expense
      *                                         of the bank account along: import key => id of the expense
      *                                         shown for it (see PreviewRow::$joins). Null for all of
-     *                                         them, as a sync does.
+     *                                         them; a sync confirms none (see importForReview).
      */
     public function import(User $user, Account $account, array $lines, string $filename, string $format, ?array $join = null): ImportBatch
     {
-        return DB::transaction(function () use ($user, $account, $lines, $filename, $format, $join): ImportBatch {
+        return $this->write($user, $account, $lines, $filename, $format, $join)[0];
+    }
+
+    /**
+     * Imports like a sync must, with nobody there to look at a preview: no card payment takes
+     * an expense of a bank account along. Returns, with the batch, the ones that would have
+     * (import key of the payment => id of the expense), for the person to confirm later.
+     *
+     * @param  list<StatementLine>  $lines
+     * @return array{0: ImportBatch, 1: array<string, int>}
+     */
+    public function importForReview(User $user, Account $account, array $lines, string $filename, string $format): array
+    {
+        return $this->write($user, $account, $lines, $filename, $format, []);
+    }
+
+    /**
+     * @param  list<StatementLine>  $lines
+     * @param  array<string, int>|null  $join
+     * @return array{0: ImportBatch, 1: array<string, int>}
+     */
+    private function write(User $user, Account $account, array $lines, string $filename, string $format, ?array $join): array
+    {
+        return DB::transaction(function () use ($user, $account, $lines, $filename, $format, $join): array {
             // Each import has to see the payment that the one of the other account wrote.
             $this->ledger->lockImports($account->user_id);
 
@@ -101,7 +124,7 @@ class StatementImporter
             $batch->account()->associate($account);
             $batch->save();
 
-            [$new, $categories, $paid, $joins] = [[], [], [], []];
+            [$new, $categories, $paid, $joins, $left] = [[], [], [], [], []];
 
             foreach ($rows as $row) {
                 if (! $row->duplicate) {
@@ -112,6 +135,8 @@ class StatementImporter
                     // Only the expense that was shown: a sync in between may have brought a better one.
                     if ($row->joins !== null && ($join === null || ($join[$row->key] ?? null) === $row->joins->id)) {
                         $joins[$row->key] = $row->joins->id;
+                    } elseif ($row->joins !== null) {
+                        $left[$row->key] = $row->joins->id;
                     }
                 } elseif ($row->recordedId !== null) {
                     $this->ledger->confirmPayment($account, $row->recordedId, $batch, $row->key);
@@ -131,7 +156,7 @@ class StatementImporter
 
             $batch->forceFill(['imported_count' => $imported, 'skipped_count' => count($rows) - $imported, 'payments_count' => $payments])->save();
 
-            return $batch;
+            return [$batch, $left];
         });
     }
 

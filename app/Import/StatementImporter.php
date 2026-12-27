@@ -64,8 +64,13 @@ class StatementImporter
             $recorded = $duplicate ? null : $payments->recorded($line);
             $payment = $duplicate || $recorded !== null ? null : $payments->cardPaid($line);
             $duplicate = $duplicate || $recorded !== null;
-            $category = $duplicate || $payment !== null ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
-            $joins = $duplicate ? null : $this->ledger->joinableExpense($account, $line, $joined);
+            $joins = match (true) {
+                $duplicate => null,
+                $payment !== null => $this->ledger->joinableCredit($account, $line, $payment, $joined),
+                default => $this->ledger->joinableExpense($account, $line, $joined),
+            };
+            // A payment that would take the card's own along stays an expense if the person says no.
+            $category = $duplicate || ($payment !== null && $joins === null) ? null : $categorizer->categoryFor($line->description, $line->amount, $account->id);
 
             if ($joins !== null) {
                 $joined[] = $joins->id;
@@ -80,10 +85,10 @@ class StatementImporter
 
     /**
      * @param  list<StatementLine>  $lines
-     * @param  array<string, int>|null  $join  the card payments the person confirmed to take an expense
-     *                                         of the bank account along: import key => id of the expense
-     *                                         shown for it (see PreviewRow::$joins). Null for all of
-     *                                         them; a sync confirms none (see importForReview).
+     * @param  array<string, int>|null  $join  the lines the person confirmed to become one transfer with
+     *                                         the other side already here (see PreviewRow::$joins): import
+     *                                         key => id of the entry shown for it. Null for all of them;
+     *                                         a sync confirms none (see importForReview).
      */
     public function import(User $user, Account $account, array $lines, string $filename, string $format, ?array $join = null): ImportBatch
     {
@@ -91,12 +96,13 @@ class StatementImporter
     }
 
     /**
-     * Imports like a sync must, with nobody there to look at a preview: no card payment takes
-     * an expense of a bank account along. Returns, with the batch, the ones that would have
-     * (import key of the payment => id of the expense), for the person to confirm later.
+     * Imports like a sync must, with nobody there to look at a preview: no payment of a card
+     * invoice becomes one transfer with what the other account already has, whichever came
+     * first. Returns, with the batch, the pairs that would have (payment in the card, expense of
+     * the bank account), for the person to confirm later.
      *
      * @param  list<StatementLine>  $lines
-     * @return array{0: ImportBatch, 1: array<string, int>}
+     * @return array{0: ImportBatch, 1: list<array{credit: int, expense: int}>}
      */
     public function importForReview(User $user, Account $account, array $lines, string $filename, string $format): array
     {
@@ -106,7 +112,7 @@ class StatementImporter
     /**
      * @param  list<StatementLine>  $lines
      * @param  array<string, int>|null  $join
-     * @return array{0: ImportBatch, 1: array<string, int>}
+     * @return array{0: ImportBatch, 1: list<array{credit: int, expense: int}>}
      */
     private function write(User $user, Account $account, array $lines, string $filename, string $format, ?array $join): array
     {
@@ -130,13 +136,19 @@ class StatementImporter
                 if (! $row->duplicate) {
                     $new[$row->key] = $row->line;
                     $categories[$row->key] = $row->categoryId;
-                    $paid[$row->key] = $row->payment;
 
-                    // Only the expense that was shown: a sync in between may have brought a better one.
-                    if ($row->joins !== null && ($join === null || ($join[$row->key] ?? null) === $row->joins->id)) {
+                    // Only the entry that was shown: a sync in between may have brought a better one.
+                    $joined = $row->joins !== null && ($join === null || ($join[$row->key] ?? null) === $row->joins->id);
+
+                    if ($row->joins !== null && $joined) {
                         $joins[$row->key] = $row->joins->id;
                     } elseif ($row->joins !== null) {
                         $left[$row->key] = $row->joins->id;
+                    }
+
+                    // Left apart from the payment the card already has, the line is the expense it says.
+                    if ($row->joins === null || $joined) {
+                        $paid[$row->key] = $row->payment;
                     }
                 } elseif ($row->recordedId !== null) {
                     $this->ledger->confirmPayment($account, $row->recordedId, $batch, $row->key);
@@ -156,8 +168,42 @@ class StatementImporter
 
             $batch->forceFill(['imported_count' => $imported, 'skipped_count' => count($rows) - $imported, 'payments_count' => $payments])->save();
 
-            return [$batch, $left];
+            return [$batch, $this->pairs($account, $left)];
         });
+    }
+
+    /**
+     * What each line left apart stands for, now that it is written: the payment in the card and
+     * the expense of the bank account. Either side deleted since the preview has nothing to join.
+     *
+     * @param  array<string, int>  $left  import key of a line of this account => id of the other side
+     * @return list<array{credit: int, expense: int}>
+     */
+    private function pairs(Account $account, array $left): array
+    {
+        if ($left === []) {
+            return [];
+        }
+
+        $card = $account->isCreditCard();
+        $written = Transaction::query()
+            ->where('account_id', $account->id)
+            ->whereIn('import_key', array_map(strval(...), array_keys($left)))
+            ->whereNull('transfer_id')
+            ->where('type', $card ? TransactionType::Income : TransactionType::Expense)
+            ->pluck('id', 'import_key');
+        $others = array_flip(Transaction::query()->whereKey(array_values($left))->whereNull('transfer_id')->sharedLock()->pluck('id')->all());
+        $pairs = [];
+
+        foreach ($left as $key => $other) {
+            if (isset($written[(string) $key], $others[$other])) {
+                $pairs[] = $card
+                    ? ['credit' => (int) $written[(string) $key], 'expense' => $other]
+                    : ['credit' => $other, 'expense' => (int) $written[(string) $key]];
+            }
+        }
+
+        return $pairs;
     }
 
     /**

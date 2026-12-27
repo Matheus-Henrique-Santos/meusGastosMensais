@@ -81,7 +81,7 @@
                             <h3 class="text-sm font-semibold text-ink-900" id="card-joins-{{ $connection->id }}">
                                 {{ $joins->count() === 1 ? '1 pagamento de fatura para confirmar' : $joins->count().' pagamentos de fatura para confirmar' }}
                             </h3>
-                            <p class="mt-1 text-sm text-ink-700">A sincronização trouxe o pagamento no cartão e achou na conta uma despesa do mesmo valor. Se for o mesmo dinheiro, junte: vira uma transferência para o cartão e deixa de contar como despesa. Nada muda até você escolher.</p>
+                            <p class="mt-1 text-sm text-ink-700">A sincronização achou um pagamento de fatura no cartão e, na conta, uma despesa do mesmo valor. Se for o mesmo dinheiro, junte: vira uma transferência para o cartão e deixa de contar como despesa. Nada muda até você escolher.</p>
                             <ul role="list" aria-labelledby="card-joins-{{ $connection->id }}" class="mt-3 divide-y divide-brand-100">
                                 @foreach ($joins as $join)
                                     <li wire:key="card-join-{{ $join->id }}" class="flex flex-col gap-3 py-3 sm:flex-row sm:items-center">

@@ -17,7 +17,10 @@ final readonly class PreviewRow
         public ?int $recordedId = null,
         /** The card invoice this line paid: written as a transfer, not an expense. */
         public ?CardPayment $payment = null,
-        /** On a card: the expense of a bank account this payment takes along, when confirmed. */
+        /**
+         * The other side this payment becomes one transfer with, when confirmed: on a card, the
+         * expense of a bank account; on a bank account, the payment already in the card's statement.
+         */
         public ?Transaction $joins = null,
     ) {}
 }

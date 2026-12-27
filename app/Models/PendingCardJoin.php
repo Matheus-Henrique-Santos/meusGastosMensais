@@ -9,8 +9,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * The payment of a card invoice, brought by a sync, and the expense of a bank account it
- * seems to be: waiting for the person to join them into one transfer or leave them apart.
+ * The payment of a card invoice and the expense of a bank account it seems to be, matched by
+ * a sync of either account: waiting for the person to join them into one transfer or leave
+ * them apart.
  *
  * @property int $id
  * @property int $bank_connection_id

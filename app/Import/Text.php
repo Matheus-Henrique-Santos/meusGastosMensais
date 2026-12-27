@@ -14,7 +14,7 @@ final class Text
     /** Words of statements and card names that say nothing about which card it is. */
     private const COMMON_WORDS = [
         'aut', 'automatico', 'banco', 'brasil', 'card', 'cartao', 'cartoes', 'conta', 'credito', 'da', 'de', 'deb', 'debito',
-        'do', 'em', 'fatura', 'faturas', 'int', 'mercado', 'meu', 'pag', 'pagamento', 'pago', 'pagto', 'pgto', 'ref',
+        'do', 'em', 'fatura', 'faturas', 'final', 'int', 'mercado', 'meu', 'pag', 'pagamento', 'pago', 'pagto', 'pgto', 'ref',
     ];
 
     public static function toUtf8(string $content): string

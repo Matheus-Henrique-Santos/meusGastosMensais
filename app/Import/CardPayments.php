@@ -28,6 +28,9 @@ final class CardPayments
     /** How far apart the bank, the card and the person may have dated the same payment. */
     public const DAYS = 5;
 
+    /** The rank claimOrder gives a line that cannot be paying a card. */
+    public const NOT_A_PAYMENT = 3;
+
     /** @var array<int, Card>|null */
     private ?array $cards = null;
 
@@ -106,6 +109,40 @@ final class CardPayments
         [$this->cards[$index], $invoice] = $paid[$index];
 
         return new CardPayment($this->cards[$index]['id'], $invoice);
+    }
+
+    /**
+     * In which order the lines of a statement get to claim a card payment, smallest first: when
+     * two of the same amount could pay the same invoice ("FATURA LUZ" and "PAG FATURA NUBANK"),
+     * the one that names a card (by its name, or the last digits in it) goes before the one that
+     * only says "cartão", and that one before a "fatura" any company may send. Between equals,
+     * the one dated closest to a payment the card's statement already has.
+     *
+     * @return array{0: int, 1: int}
+     */
+    public function claimOrder(StatementLine $line): array
+    {
+        if ($this->account->isCreditCard() || ! $line->amount->isNegative() || ! Text::mentionsCardPayment($line->description)) {
+            return [self::NOT_A_PAYMENT, PHP_INT_MAX];
+        }
+
+        $words = Text::words($line->description);
+        $rank = Text::mentionsCard($line->description) ? 1 : 2;
+        $days = PHP_INT_MAX;
+
+        foreach ($this->cards() as $card) {
+            if ($card['words'] !== [] && array_intersect($card['words'], $words) !== []) {
+                $rank = 0;
+            }
+
+            foreach ($card['credits'] as [$on, $credit]) {
+                if ($credit === -$line->amount->cents) {
+                    $days = min($days, (int) abs(CarbonImmutable::parse($on)->diffInDays($line->date)));
+                }
+            }
+        }
+
+        return [$rank, $days];
     }
 
     /**

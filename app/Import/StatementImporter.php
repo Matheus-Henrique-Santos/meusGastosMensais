@@ -57,10 +57,46 @@ class StatementImporter
         $rows = [];
         $seen = [];
         $joined = [];
+        $duplicates = [];
 
         foreach ($lines as $index => $line) {
             $key = $keys[$index];
-            $duplicate = isset($existing[$key]) || isset($dismissed[$key]) || isset($seen[$key]) || $line->amount->isZero();
+            $duplicates[$index] = isset($existing[$key]) || isset($dismissed[$key]) || isset($seen[$key]) || $line->amount->isZero();
+            $seen[$key] = true;
+        }
+
+        // Lines of the same amount that may pay a card take their turns in the order of
+        // CardPayments::claimOrder, not the order of the file: the line that names the card takes
+        // the payment before a power bill of the same amount does. Only among themselves: a line
+        // of another amount keeps its place, as a partial payment must not eat what the invoice
+        // still owes before the line that pays all of it.
+        $indexes = array_keys($lines);
+        $groups = [];
+
+        foreach ($lines as $index => $line) {
+            if (! $duplicates[$index]) {
+                $order = $payments->claimOrder($line);
+
+                if ($order[0] < CardPayments::NOT_A_PAYMENT) {
+                    $groups[$line->amount->cents][$index] = $order;
+                }
+            }
+        }
+
+        foreach ($groups as $group) {
+            $places = array_keys($group);
+            $turns = $places;
+            usort($turns, fn (int $a, int $b): int => [$group[$a], $a] <=> [$group[$b], $b]);
+
+            foreach ($places as $i => $place) {
+                $indexes[$place] = $turns[$i];
+            }
+        }
+
+        foreach ($indexes as $index) {
+            $line = $lines[$index];
+            $key = $keys[$index];
+            $duplicate = $duplicates[$index];
             $recorded = $duplicate ? null : $payments->recorded($line);
             $payment = $duplicate || $recorded !== null ? null : $payments->cardPaid($line);
             $duplicate = $duplicate || $recorded !== null;
@@ -76,11 +112,12 @@ class StatementImporter
                 $joined[] = $joins->id;
             }
 
-            $rows[] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $payment, $joins);
-            $seen[$key] = true;
+            $rows[$index] = new PreviewRow($line, $key, $duplicate, $category, isset($dismissed[$key]), $recorded, $payment, $joins);
         }
 
-        return $rows;
+        ksort($rows);
+
+        return array_values($rows);
     }
 
     /**

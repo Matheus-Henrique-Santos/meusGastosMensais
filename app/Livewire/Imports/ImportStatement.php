@@ -56,12 +56,13 @@ class ImportStatement extends Component
 
     public string $amountColumn = '';
 
-    /** @var list<array{key: string, date: string, description: string, amount: int, duplicate: bool, dismissed: bool, recorded: bool, category: string|null, card: string|null, joins: array{account: string, category: string|null}|null}> */
+    /** @var list<array{key: string, date: string, description: string, amount: int, duplicate: bool, dismissed: bool, recorded: bool, category: string|null, card: string|null, joins: array{account: string, category: string|null, credit: bool}|null}> */
     public array $rows = [];
 
     /**
-     * Card payments that take the expense of the bank account along, by import key: all of
-     * them unless the person unticks one, which then stays as it is on both sides.
+     * Card payments that become one transfer with the other side already here (the expense of
+     * the bank account, or the payment in the card's statement), by import key: all of them
+     * unless the person unticks one, which then stays as it is on both sides.
      *
      * @var array<mixed>
      */
@@ -147,6 +148,7 @@ class ImportStatement extends Component
             'joins' => $row->joins === null ? null : [
                 'account' => (string) ($accounts[$row->joins->account_id] ?? ''),
                 'category' => $row->joins->category_id !== null ? $names[$row->joins->category_id] ?? null : null,
+                'credit' => $row->payment !== null,
             ],
         ], $preview);
         $this->joinIds = [];
@@ -226,7 +228,7 @@ class ImportStatement extends Component
             'newCount' => count($new),
             'newTotal' => Money::fromCents(array_sum(array_column($new, 'amount'))),
             // What the person will see go in as transfers, not as income or expenses.
-            'paymentsCount' => count(array_filter($new, fn (array $row): bool => $row['card'] !== null || ($row['joins'] !== null && in_array($row['key'], $this->join, true)))),
+            'paymentsCount' => count(array_filter($new, fn (array $row): bool => $row['joins'] !== null ? in_array($row['key'], $this->join, true) : $row['card'] !== null)),
         ]);
     }
 

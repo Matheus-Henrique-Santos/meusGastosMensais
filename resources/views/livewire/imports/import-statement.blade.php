@@ -127,12 +127,16 @@
                                 @endif
                             </p>
                         @endif
-                        @if (array_filter(array_column($rows, 'card')) !== [])
+                        @if (array_filter($rows, fn (array $row): bool => $row['card'] !== null && $row['joins'] === null) !== [])
                             <p class="mt-1 text-sm text-ink-500">Pagamento de fatura entra como transferência para o cartão: as compras já contam como despesa lá.</p>
                         @endif
                         @if (array_filter(array_column($rows, 'joins')) !== [])
                             <p id="import-join-help" class="mt-1 max-w-prose text-sm text-ink-500">
-                                Os pagamentos marcados juntam com a despesa que já veio no extrato do banco: os dois viram uma transferência para o cartão, e a categoria da despesa fica guardada para voltar se você desfizer em Lançamentos. Desmarque o que não foi pagamento desta fatura.
+                                @if (array_filter(array_column(array_filter(array_column($rows, 'joins')), 'credit')) !== [])
+                                    Os pagamentos marcados juntam com o pagamento que já veio no extrato do cartão: os dois viram uma transferência para o cartão e deixam de contar como despesa. Para desfazer, abra o lançamento em Lançamentos. Desmarque o que não foi pagamento desta fatura: entra como despesa, e o cartão fica como está.
+                                @else
+                                    Os pagamentos marcados juntam com a despesa que já veio no extrato do banco: os dois viram uma transferência para o cartão, e a categoria da despesa fica guardada para voltar se você desfizer em Lançamentos. Desmarque o que não foi pagamento desta fatura.
+                                @endif
                             </p>
                         @endif
                         @if (in_array(true, array_column($rows, 'dismissed'), true))
@@ -161,7 +165,11 @@
                                 @elseif ($row['joins'])
                                     <label class="flex items-start gap-2 self-start text-xs font-semibold text-brand-700 sm:max-w-64 sm:shrink-0 sm:self-auto" data-join>
                                         <input type="checkbox" wire:model.live="join" value="{{ $row['key'] }}" aria-describedby="import-join-help" class="mt-0.5 size-4 shrink-0 rounded border-ink-300 text-brand-600 focus:ring-brand-200">
-                                        <span>Juntar com a despesa de {{ $row['joins']['account'] }}{{ $row['joins']['category'] ? ' ('.$row['joins']['category'].')' : '' }}</span>
+                                        @if ($row['joins']['credit'])
+                                            <span>Juntar com o pagamento já no extrato de {{ $row['joins']['account'] }}</span>
+                                        @else
+                                            <span>Juntar com a despesa de {{ $row['joins']['account'] }}{{ $row['joins']['category'] ? ' ('.$row['joins']['category'].')' : '' }}</span>
+                                        @endif
                                     </label>
                                 @elseif ($row['card'])
                                     <span class="self-start rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 sm:max-w-48 sm:shrink-0 sm:self-auto sm:truncate" data-card-payment>Fatura de {{ $row['card'] }}<span class="sr-only">: entra como transferência para o cartão, não como despesa</span></span>

@@ -170,7 +170,10 @@ class Ledger
             ];
 
             if (isset($paid[$key])) {
-                $toCards[] = [$row, $line, $this->account($user, $paid[$key]->cardId, 'toAccountId', null), $paid[$key]->invoiceId];
+                // The payment already in the card's statement it becomes one with: any, when
+                // nobody was asked; else only the one the person confirmed (none if not asked).
+                $credit = $join === null ? null : ($join[(string) $key] ?? false);
+                $toCards[] = [$row, $line, $this->account($user, $paid[$key]->cardId, 'toAccountId', null), $paid[$key]->invoiceId, $credit];
             } else {
                 $rows[] = $row;
 
@@ -198,8 +201,8 @@ class Ledger
 
         usort($toCards, fn (array $a, array $b): int => $a[0]['occurred_on'] <=> $b[0]['occurred_on']);
 
-        foreach ($toCards as [$row, $line, $card, $invoiceId]) {
-            $written += $this->importCardPayment($user, $row, $line, $card, $invoiceId);
+        foreach ($toCards as [$row, $line, $card, $invoiceId, $credit]) {
+            $written += $this->importCardPayment($user, $row, $line, $card, $invoiceId, $credit);
         }
 
         if ($written > 0) {
@@ -216,18 +219,22 @@ class Ledger
      * Writes a statement line as the transfer that paid a card invoice. When the payment is
      * already on the card, read from its own statement, the two become one transfer.
      *
-     * @param  array<string, mixed>  $row  the line, ready to insert as an expense
+     * @param  array<string, mixed>  $row  the line, ready to insert as an expense; its category is
+     *                                      kept aside, to come back if the person takes it back
+     * @param  int|false|null  $creditId  the payment of the card to join: null for any that fits,
+     *                                    false for none (a new side is written on the card)
      */
-    private function importCardPayment(User $user, array $row, StatementLine $line, Account $card, ?int $invoiceId): int
+    private function importCardPayment(User $user, array $row, StatementLine $line, Account $card, ?int $invoiceId, int|false|null $creditId = null): int
     {
         $transferId = (string) Str::uuid();
+        $leg = ['type' => TransactionType::Transfer->value, 'category_id' => null, 'category_before_join_id' => $row['category_id'], 'transfer_id' => $transferId] + $row;
 
         // The unique index has the last word here too: imported meanwhile, nothing to pair.
-        if (Transaction::query()->insertOrIgnore([['type' => TransactionType::Transfer->value, 'category_id' => null, 'transfer_id' => $transferId] + $row]) === 0) {
+        if (Transaction::query()->insertOrIgnore([$leg]) === 0) {
             return 0;
         }
 
-        $credit = $this->cardCredit($card, $line->date, -$line->amount->cents);
+        $credit = $creditId === false ? null : $this->cardCredit($card, $line->date, -$line->amount->cents, only: $creditId);
 
         if ($credit !== null) {
             $this->becomeLeg($credit, $transferId);
@@ -251,8 +258,12 @@ class Ledger
         return 1;
     }
 
-    /** The payment of this amount, around this date, that came in the card's own statement. */
-    private function cardCredit(Account $card, CarbonImmutable $date, int $cents): ?Transaction
+    /**
+     * The payment of this amount, around this date, that came in the card's own statement.
+     *
+     * @param  list<int>  $except  payments already taken by other lines of the same statement
+     */
+    private function cardCredit(Account $card, CarbonImmutable $date, int $cents, bool $lock = true, ?int $only = null, array $except = []): ?Transaction
     {
         return CardPayments::near(Transaction::query(), $date)
             ->where('account_id', $card->id)
@@ -260,10 +271,30 @@ class Ledger
             ->where('invoice_payment', true)
             ->where('paid', true)
             ->where('amount', $cents)
+            ->when($only !== null, fn ($query) => $query->whereKey($only))
+            ->whereKeyNot($except)
             ->orderBy('occurred_on')
             ->orderBy('id')
-            ->lockForUpdate()
+            ->when($lock, fn ($query) => $query->lockForUpdate())
             ->first();
+    }
+
+    /**
+     * The payment, already in the statement of the card, that this line of a bank account would
+     * take along when imported as the transfer that paid it (see importCardPayment): shown for
+     * the person to confirm, as the other way round (see joinableExpense).
+     *
+     * @param  list<int>  $except  payments already taken by other lines of the same statement
+     */
+    public function joinableCredit(Account $bank, StatementLine $line, CardPayment $payment, array $except = []): ?Transaction
+    {
+        if ($bank->isCreditCard() || ! $line->amount->isNegative()) {
+            return null;
+        }
+
+        $card = Account::query()->where('user_id', $bank->user_id)->find($payment->cardId);
+
+        return $card === null ? null : $this->cardCredit($card, $line->date, -$line->amount->cents, lock: false, except: $except);
     }
 
     /**

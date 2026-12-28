@@ -60,7 +60,19 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('registration', fn (Request $request) => Limit::perMinute(3)->by((string) $request->ip()));
 
         // Asking for links sends e-mail; using them tries tokens.
-        RateLimiter::for('password-email', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
+        // Per IP and per e-mail typed, from any IP (keyed by an HMAC; with or without an account,
+        // the same limit and the same 429), so many addresses cannot flood one inbox. A short
+        // window: whoever spams someone's e-mail blocks that person's own request for at most
+        // 10 minutes.
+        RateLimiter::for('password-email', function (Request $request): array {
+            $email = $request->input('email');
+            $email = is_string($email) ? mb_strtolower(trim($email)) : '';
+
+            return [
+                Limit::perMinute(5)->by((string) $request->ip()),
+                Limit::perMinutes(10, 3)->by('email:'.hash_hmac('sha256', $email, (string) config('app.key'))),
+            ];
+        });
         RateLimiter::for('password-reset', fn (Request $request) => Limit::perMinute(10)->by((string) $request->ip()));
 
         // Per account: the form asks for the current password, which must not be guessable there.

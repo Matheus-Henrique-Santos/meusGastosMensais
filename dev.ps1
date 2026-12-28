@@ -7,12 +7,14 @@
 #   .\dev.ps1 -Acao Status    mostra os containers e se o app responde
 #   .\dev.ps1 Validate        sobe se preciso e roda os fluxos no navegador (prints e relatorio em validacao\)
 #   .\dev.ps1 Validate Video  idem, gravando um video por fluxo para assistir depois
+#   .\dev.ps1 Help            mostra esta ajuda (nao precisa do Docker)
+# Roda no Windows PowerShell 5.1 (o que vem no Windows 10/11) e no PowerShell 7.x.
 # Se o PowerShell bloquear scripts: powershell -ExecutionPolicy Bypass -File .\dev.ps1
 # Portas: APP_PORT e MAILPIT_PORT no .env (padrao 8020 e 8045), ou antes de rodar:
 #   $env:APP_PORT = '9000'; .\dev.ps1
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('Up', 'Down', 'Reset', 'Logs', 'Status', 'Validate')]
+    [ValidateSet('Up', 'Down', 'Reset', 'Logs', 'Status', 'Validate', 'Help')]
     [string] $Acao = 'Up',
     # Validate: vazio ou Video.
     [Parameter(Position = 1)]
@@ -22,8 +24,11 @@ param(
     [switch] $Sim
 )
 
+# Este arquivo fica so em ASCII (o 5.1 le script UTF-8 sem BOM como ANSI e quebra acentos e
+# aspas); tests/dev.Tests.ps1 e o job dev-ps1-windows do CI conferem.
 $ErrorActionPreference = 'Stop'
 Set-Location -Path $PSScriptRoot
+$ScriptFile = $PSCommandPath
 
 function Fail([string] $Message) {
     Write-Host "ERRO: $Message" -ForegroundColor Red
@@ -138,8 +143,22 @@ function Invoke-Validate([bool] $ComVideo) {
     exit $LASTEXITCODE
 }
 
+# A ajuda e o comentario do topo deste arquivo (uma fonte so).
+function Show-Help {
+    foreach ($line in [System.IO.File]::ReadAllLines($ScriptFile)) {
+        if ($line -match '^#Requires') { continue }
+        if ($line -notmatch '^#') { break }
+        Write-Host ($line -replace '^# ?', '')
+    }
+}
+
+if ($Acao -eq 'Help') {
+    Show-Help
+    exit 0
+}
+
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    Fail 'Docker nao encontrado. Instale o Docker Desktop (https://www.docker.com/products/docker-desktop/) com o backend WSL2.'
+    Fail 'Docker Desktop nao encontrado (comando docker fora do PATH). Instale o Docker Desktop (https://www.docker.com/products/docker-desktop/) com o backend WSL2.'
 }
 
 if (-not (Invoke-Sondagem { docker compose version }).Ok) { Fail "Docker Compose v2 nao encontrado ('docker compose'). Atualize o Docker Desktop." }

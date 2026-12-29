@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property ConnectionStatus $status
  * @property Carbon|null $last_synced_at
  * @property string|null $last_error
+ * @property Carbon|null $archived_at
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read User $user
@@ -49,6 +50,20 @@ class BankConnection extends Model
     }
 
     /**
+     * @return HasMany<PendingCardJoin, $this>
+     */
+    public function pendingCardJoins(): HasMany
+    {
+        return $this->hasMany(PendingCardJoin::class);
+    }
+
+    /** Disconnected by the person: it syncs no more, and may leave the list (archived_at). */
+    public function isClosed(): bool
+    {
+        return ! $this->status->syncs();
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -56,6 +71,7 @@ class BankConnection extends Model
         return [
             'status' => ConnectionStatus::class,
             'last_synced_at' => 'datetime',
+            'archived_at' => 'datetime',
         ];
     }
 }

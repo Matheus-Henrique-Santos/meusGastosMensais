@@ -231,3 +231,27 @@ it('still asks after the connection is closed', function () {
 
     expect($this->expense->fresh()->type)->toBe(TransactionType::Transfer);
 });
+
+it('keeps a closed connection with a payment to confirm on the list until it is settled', function () {
+    app(BankSync::class)->sync($this->connection);
+
+    $component = Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->call('disconnect', $this->connection->id)
+        // Not folded away: the person has to see what waits.
+        ->assertDontSeeHtml('data-closed-connections')
+        ->assertSeeHtml('data-archive-blocked')
+        ->assertDontSee('Remover da lista')
+        ->call('archive', $this->connection->id)
+        ->assertSet('problem', 'Ainda há 1 pagamento de fatura para confirmar nesta conexão. Junte ou deixe separado e então remova Banco Demonstração da lista.');
+
+    expect($this->connection->fresh()->archived_at)->toBeNull();
+
+    $component->call('keepCardPaymentApart', PendingCardJoin::query()->sole()->id)
+        ->assertSee('1 conexão encerrada')
+        ->assertSee('Remover da lista')
+        ->call('archive', $this->connection->id)
+        ->assertSet('problem', null);
+
+    expect($this->connection->fresh()->archived_at)->not->toBeNull()
+        ->and($this->expense->fresh()->type)->toBe(TransactionType::Expense);
+});

@@ -250,20 +250,67 @@ class BankConnections extends Component
         $this->say('Conexão encerrada. Os lançamentos já importados continuam nas suas contas.');
     }
 
+    /**
+     * A closed connection leaves the list; what it brought stays in the accounts. Not while a
+     * payment of an invoice it found waits for the person: only this page shows it.
+     */
+    public function archive(int $id, Ledger $ledger): void
+    {
+        $connection = $this->findAuthorized($id, 'delete');
+
+        if (! $connection->isClosed()) {
+            $this->complain('Desconecte o banco antes de removê-lo da lista.');
+
+            return;
+        }
+
+        // A sync that started before the disconnect may still be writing what waits for the person.
+        $waiting = DB::transaction(function () use ($connection, $ledger): int {
+            $ledger->lockImports($connection->user_id);
+            $waiting = $connection->pendingCardJoins()->open()->count();
+
+            if ($waiting === 0) {
+                $connection->forceFill(['archived_at' => now()])->save();
+            }
+
+            return $waiting;
+        });
+
+        $label = app(BankingManager::class)->label($connection->provider);
+
+        if ($waiting > 0) {
+            $this->complain(($waiting === 1 ? 'Ainda há 1 pagamento de fatura' : "Ainda há {$waiting} pagamentos de fatura")
+                ." para confirmar nesta conexão. Junte ou deixe separado e então remova {$label} da lista.");
+
+            return;
+        }
+
+        $this->say("{$label} saiu da lista. Os lançamentos que vieram dela continuam nas suas contas.");
+    }
+
     public function render(): View
     {
         $banking = app(BankingManager::class);
         $user = $this->user();
 
         $connections = $user->bankConnections()
+            ->whereNull('archived_at')
             ->with(['links' => fn ($query) => $query->orderBy('id')])
             ->orderByRaw('case when status = ? then 1 else 0 end', [ConnectionStatus::Disconnected->value])
             ->latest('id')
             ->get();
 
+        $cardJoins = app(BankSync::class)->awaitingConfirmation($connections->modelKeys())->groupBy('bank_connection_id');
+
+        // Closed ones fold away, unless they still ask the person something.
+        [$closed, $shown] = $connections->partition(
+            fn (BankConnection $connection): bool => $connection->isClosed() && ! $cardJoins->has($connection->id),
+        );
+
         return view('livewire.banking.bank-connections', [
-            'connections' => $connections,
-            'cardJoins' => app(BankSync::class)->awaitingConfirmation($connections->modelKeys())->groupBy('bank_connection_id'),
+            'connections' => $shown->values(),
+            'closed' => $closed->values(),
+            'cardJoins' => $cardJoins,
             'accounts' => $user->accounts()->whereNull('archived_at')->orderBy('name')->get(['id', 'name']),
             'providers' => collect($banking->providers())->mapWithKeys(fn (string $provider) => [$provider => $banking->label($provider)]),
             'banking' => $banking,

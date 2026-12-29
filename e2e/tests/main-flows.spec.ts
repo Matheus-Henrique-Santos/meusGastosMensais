@@ -283,7 +283,7 @@ test('the payment of the card in the bank statement comes in as a transfer to th
     await expect(form.getByText('Conta como pagamento da fatura de')).toContainText('Cartão Roxo');
 });
 
-test('a bank linked to the wrong account takes its entries to the right one', video('banco-religado-a-outra-conta'), async ({ page }) => {
+test('a bank linked to the wrong account takes its entries to the right one', video('banco-religado-a-outra-conta'), async ({ page, browser }, info) => {
     const right = `Conta certa ${Date.now().toString().slice(-6)}`;
     await signIn(page);
 
@@ -324,6 +324,25 @@ test('a bank linked to the wrong account takes its entries to the right one', vi
     page.once('dialog', (confirmation) => void confirmation.accept());
     await page.getByRole('button', { name: 'Desconectar Banco Demonstração' }).first().click();
     await expect(page.getByText('Conexão encerrada.')).toBeVisible();
+
+    // Closed, it folds under "N encerradas" and may leave the list: on a phone too.
+    const { page: phone, close: closePhone } = await openPhone(browser, info);
+    await signIn(phone);
+    await phone.goto('/conexoes');
+    const folded = phone.locator('[data-closed-connections]');
+    await folded.locator('summary').click();
+    const remove = folded.getByRole('button', { name: 'Remover da lista Banco Demonstração' });
+    await expect(remove.first()).toBeVisible();
+    const closed = await remove.count();
+    const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, 'page scrolls sideways on a phone').toBeLessThanOrEqual(1);
+    await shot(phone, '34-mobile-closed-connections');
+
+    phone.once('dialog', (confirmation) => void confirmation.accept());
+    await remove.first().click();
+    await expect(phone.getByText('saiu da lista. Os lançamentos que vieram dela continuam nas suas contas.')).toBeVisible();
+    await expect(remove).toHaveCount(closed - 1);
+    await closePhone();
 });
 
 test('the main screens open without errors', video('demais-telas'), async ({ page }) => {

@@ -135,8 +135,10 @@ it('keeps both as they came when the person says they are apart, for good', func
         ->and($this->expense->fresh()->category_id)->toBe($this->bills->id)
         ->and(cardCredit($this->card)->type)->toBe(TransactionType::Income);
 
+    // Kept as left apart: syncing again offers nothing.
     app(BankSync::class)->sync($this->connection);
-    expect(PendingCardJoin::query()->count())->toBe(0);
+    expect(PendingCardJoin::query()->open()->count())->toBe(0)
+        ->and(PendingCardJoin::query()->sole()->dismissed_at)->not->toBeNull();
 });
 
 it('settles the pair joined by hand, and does not ask again after the undo', function () {

@@ -189,8 +189,25 @@ class BankConnections extends Component
             return;
         }
 
-        $joined = $ledger->joinCardPayment($pending->credit, $pending->expense_id);
-        $pending->delete();
+        // Under the lock of the imports, as leaving it apart: another page may have just done so.
+        $joined = DB::transaction(function () use ($pending, $ledger): ?bool {
+            $ledger->lockImports($pending->connection->user_id);
+
+            if (! PendingCardJoin::query()->whereKey($pending->id)->whereNull('dismissed_at')->exists()) {
+                return null;
+            }
+
+            $joined = $ledger->joinCardPayment($pending->credit, $pending->expense_id);
+            PendingCardJoin::query()->whereKey($pending->id)->whereNull('dismissed_at')->delete();
+
+            return $joined;
+        });
+
+        if ($joined === null) {
+            $this->complain('Este pagamento já foi resolvido em outra tela.');
+
+            return;
+        }
 
         if (! $joined && $this->joinedTogether($pending)) {
             $this->complain('Este pagamento já foi resolvido em outra tela.');
@@ -238,7 +255,7 @@ class BankConnections extends Component
             $except = array_values(array_map(intval(...), PendingCardJoin::query()
                 ->where('credit_id', $pending->credit_id)
                 ->orWhere(fn ($query) => $query
-                    ->whereNull('dismissed_at')
+                    ->open()
                     ->whereIn('bank_connection_id', BankConnection::query()->select('id')->where('user_id', $pending->connection->user_id)))
                 ->pluck('expense_id')
                 ->all()));

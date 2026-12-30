@@ -14,6 +14,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Livewire\Livewire;
 
 /*
@@ -161,5 +162,47 @@ it('never stores the same pair twice', function () {
         'credit_id' => $pending->credit_id,
         'expense_id' => $pending->expense_id,
         'created_at' => now(),
-    ]))->toThrow(Illuminate\Database\UniqueConstraintViolationException::class);
+    ]))->toThrow(UniqueConstraintViolationException::class);
+});
+
+it('joins one of two pairs waiting for the same payment and settles the other', function () {
+    PendingCardJoin::query()->insert([
+        'bank_connection_id' => $this->connection->id,
+        'credit_id' => $this->credit->id,
+        'expense_id' => $this->invoice->id,
+        'created_at' => now(),
+    ]);
+
+    Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->call('joinCardPayment', PendingCardJoin::query()->where('expense_id', $this->invoice->id)->sole()->id)
+        ->assertSet('problem', null)
+        ->assertDontSee('pagamento de fatura para confirmar');
+
+    expect($this->invoice->fresh()->type)->toBe(TransactionType::Transfer)
+        ->and($this->power->fresh()->type)->toBe(TransactionType::Expense)
+        ->and(PendingCardJoin::query()->count())->toBe(0);
+});
+
+it('does not offer an expense another payment already waits with', function () {
+    // Another payment of the same amount on the card, already paired with the invoice payment.
+    $other = Transaction::factory()->for($this->card)->create([
+        'type' => TransactionType::Income,
+        'amount' => Money::fromCents(70000),
+        'occurred_on' => '2026-12-12',
+        'description' => 'PAGAMENTO RECEBIDO',
+        'paid' => true,
+    ]);
+    PendingCardJoin::query()->insert([
+        'bank_connection_id' => $this->connection->id,
+        'credit_id' => $other->id,
+        'expense_id' => $this->invoice->id,
+        'created_at' => now(),
+    ]);
+
+    Livewire::actingAs($this->user)->test(BankConnections::class)
+        ->call('keepCardPaymentApart', PendingCardJoin::query()->where('credit_id', $this->credit->id)->sole()->id)
+        ->assertSet('notice', 'Ficaram separados: a despesa continua em Corrente e o pagamento em Cartão Azul. Se mudar de ideia, abra a despesa e escolha "É pagamento de fatura".');
+
+    expect(PendingCardJoin::query()->where('credit_id', $this->credit->id)->open()->count())->toBe(0)
+        ->and(PendingCardJoin::query()->where('credit_id', $other->id)->open()->sole()->expense_id)->toBe($this->invoice->id);
 });

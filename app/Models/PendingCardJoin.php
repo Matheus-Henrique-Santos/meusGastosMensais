@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  * @property int $bank_connection_id
  * @property int $credit_id
  * @property int $expense_id
- * @property Carbon|null $dismissed_at  left apart by the person: kept so that it is never offered again
+ * @property Carbon|null $dismissed_at left apart by the person: kept so that it is never offered again
  * @property Carbon $created_at
  * @property-read BankConnection $connection
  * @property-read Transaction $credit

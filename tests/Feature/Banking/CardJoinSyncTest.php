@@ -183,7 +183,7 @@ it('does not join an expense that changed since the sync', function () {
         ->and(PendingCardJoin::query()->count())->toBe(0);
 });
 
-it('counts every pair waiting', function () {
+it('counts every payment waiting', function () {
     $second = Account::factory()->for($this->user)->create(['name' => 'Poupança']);
     app(StatementImporter::class)->import($this->user, $second, [
         new StatementLine(CarbonImmutable::parse('2026-12-15'), Money::parse('-300,00'), 'PAGTO FATURA CARTAO AZUL'),

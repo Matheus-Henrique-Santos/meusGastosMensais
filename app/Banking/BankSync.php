@@ -139,7 +139,8 @@ class BankSync
     }
 
     /**
-     * Payments brought by these connections still waiting for the person, oldest first.
+     * Pairs brought by these connections still waiting for the person, oldest first (one payment
+     * may wait with more than one expense).
      *
      * @param  array<int, int|string>  $connections
      * @return Collection<int, PendingCardJoin>

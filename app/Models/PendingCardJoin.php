@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property int $bank_connection_id
  * @property int $credit_id
  * @property int $expense_id
+ * @property Carbon|null $dismissed_at left apart by the person: kept so that it is never offered again
  * @property Carbon $created_at
  * @property-read BankConnection $connection
  * @property-read Transaction $credit
@@ -51,14 +52,15 @@ class PendingCardJoin extends Model
     }
 
     /**
-     * Only the ones that can still be joined: joined or changed by hand meanwhile, there is
-     * nothing left to confirm.
+     * Only the ones that can still be joined: left apart, or joined or changed by hand
+     * meanwhile, there is nothing left to confirm.
      *
      * @param  Builder<self>  $query
      */
     public function scopeOpen(Builder $query): void
     {
         $query
+            ->whereNull('dismissed_at')
             ->whereHas('credit', fn ($query) => $query->whereNull('transfer_id')->where('type', TransactionType::Income))
             ->whereHas('expense', fn ($query) => $query->whereNull('transfer_id')->where('type', TransactionType::Expense));
     }
@@ -68,6 +70,6 @@ class PendingCardJoin extends Model
      */
     protected function casts(): array
     {
-        return ['created_at' => 'datetime'];
+        return ['created_at' => 'datetime', 'dismissed_at' => 'datetime'];
     }
 }

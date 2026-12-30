@@ -594,6 +594,26 @@ class Ledger
         return $this->expenseToJoin($card, $line, except: $except);
     }
 
+    /**
+     * Another expense of a bank account this payment of a card may be, once the person said it
+     * is none of the ones in $except: two of the same amount around the date (the power bill
+     * debited on the same day) leave the matcher only its best guess.
+     *
+     * @param  list<int>  $except
+     */
+    public function anotherExpenseFor(Transaction $credit, array $except): ?Transaction
+    {
+        $credit->loadMissing('account');
+
+        if (! $credit->account->isCreditCard()) {
+            return null;
+        }
+
+        $line = new StatementLine(CarbonImmutable::parse($credit->occurred_on), $credit->amount, $credit->description);
+
+        return $this->expenseToJoin($credit->account, $line, except: $except);
+    }
+
     /** @param  list<int>  $except */
     private function expenseToJoin(Account $card, StatementLine $line, array $except = [], bool $lock = false, ?int $only = null): ?Transaction
     {

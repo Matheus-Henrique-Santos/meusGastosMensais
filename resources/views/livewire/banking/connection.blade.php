@@ -59,10 +59,11 @@
     @endif
 
     @php($joins = $cardJoins->get($connection->id, collect()))
+    @php($payments = $joins->unique('credit_id')->count())
     @if ($joins->isNotEmpty())
         <div class="mt-4 rounded-xl border border-brand-100 bg-brand-50 p-4" data-card-joins>
             <h3 class="text-sm font-semibold text-ink-900" id="card-joins-{{ $connection->id }}">
-                {{ $joins->count() === 1 ? '1 pagamento de fatura para confirmar' : $joins->count().' pagamentos de fatura para confirmar' }}
+                {{ $payments === 1 ? '1 pagamento de fatura para confirmar' : $payments.' pagamentos de fatura para confirmar' }}
             </h3>
             <p class="mt-1 text-sm text-ink-700">A sincronização achou um pagamento de fatura no cartão e, na conta, uma despesa do mesmo valor. Se for o mesmo dinheiro, junte: vira uma transferência para o cartão e deixa de contar como despesa. Nada muda até você escolher.</p>
             <ul role="list" aria-labelledby="card-joins-{{ $connection->id }}" class="mt-3 divide-y divide-brand-100">

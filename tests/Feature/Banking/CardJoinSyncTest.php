@@ -135,8 +135,10 @@ it('keeps both as they came when the person says they are apart, for good', func
         ->and($this->expense->fresh()->category_id)->toBe($this->bills->id)
         ->and(cardCredit($this->card)->type)->toBe(TransactionType::Income);
 
+    // Kept as left apart: syncing again offers nothing.
     app(BankSync::class)->sync($this->connection);
-    expect(PendingCardJoin::query()->count())->toBe(0);
+    expect(PendingCardJoin::query()->open()->count())->toBe(0)
+        ->and(PendingCardJoin::query()->sole()->dismissed_at)->not->toBeNull();
 });
 
 it('settles the pair joined by hand, and does not ask again after the undo', function () {
@@ -181,7 +183,7 @@ it('does not join an expense that changed since the sync', function () {
         ->and(PendingCardJoin::query()->count())->toBe(0);
 });
 
-it('counts every pair waiting', function () {
+it('counts every payment waiting', function () {
     $second = Account::factory()->for($this->user)->create(['name' => 'Poupança']);
     app(StatementImporter::class)->import($this->user, $second, [
         new StatementLine(CarbonImmutable::parse('2026-12-15'), Money::parse('-300,00'), 'PAGTO FATURA CARTAO AZUL'),

@@ -189,8 +189,25 @@ class BankConnections extends Component
             return;
         }
 
-        $joined = $ledger->joinCardPayment($pending->credit, $pending->expense_id);
-        $pending->delete();
+        // Under the lock of the imports, as leaving it apart: another page may have just done so.
+        $joined = DB::transaction(function () use ($pending, $ledger): ?bool {
+            $ledger->lockImports($pending->connection->user_id);
+
+            if (! PendingCardJoin::query()->whereKey($pending->id)->whereNull('dismissed_at')->exists()) {
+                return null;
+            }
+
+            $joined = $ledger->joinCardPayment($pending->credit, $pending->expense_id);
+            PendingCardJoin::query()->whereKey($pending->id)->whereNull('dismissed_at')->delete();
+
+            return $joined;
+        });
+
+        if ($joined === null) {
+            $this->complain('Este pagamento já foi resolvido em outra tela.');
+
+            return;
+        }
 
         if (! $joined && $this->joinedTogether($pending)) {
             $this->complain('Este pagamento já foi resolvido em outra tela.');
@@ -207,20 +224,71 @@ class BankConnections extends Component
         $this->say("Juntados: \"{$pending->expense->description}\" de {$pending->expense->account->name} virou a transferência que pagou {$pending->credit->account->name}. Para desfazer, abra o lançamento e escolha \"Não é, voltar a ser despesa\".");
     }
 
-    /** Not the same money: both stay as they came, and no sync asks again. */
-    public function keepCardPaymentApart(int $id): void
+    /**
+     * Not the same money: both stay as they came, and no sync asks again. When another expense
+     * of the same amount may be this payment, it is the next one to confirm.
+     */
+    public function keepCardPaymentApart(int $id, Ledger $ledger): void
     {
         $pending = $this->findPending($id);
 
-        if ($pending === null || ! PendingCardJoin::query()->whereKey($pending->id)->open()->exists()) {
-            $pending?->delete();
+        if ($pending === null) {
             $this->complain('Este pagamento já foi resolvido em outra tela.');
 
             return;
         }
 
-        $pending->delete();
-        $this->say("Ficaram separados: a despesa continua em {$pending->expense->account->name} e o pagamento em {$pending->credit->account->name}. Se mudar de ideia, abra a despesa e escolha \"É pagamento de fatura\".");
+        // Under the lock of the imports: a sync writing pairs meanwhile must see this one apart.
+        $next = DB::transaction(function () use ($pending, $ledger): Transaction|false|null {
+            $ledger->lockImports($pending->connection->user_id);
+
+            if (! PendingCardJoin::query()->whereKey($pending->id)->open()->exists()) {
+                // Joined or changed meanwhile; one only left apart is kept, as it says.
+                PendingCardJoin::query()->whereKey($pending->id)->whereNull('dismissed_at')->delete();
+
+                return false;
+            }
+
+            PendingCardJoin::query()->whereKey($pending->id)->update(['dismissed_at' => now()]);
+
+            // Not the ones already offered for this payment, nor one another payment waits with.
+            $except = array_values(array_map(intval(...), PendingCardJoin::query()
+                ->where('credit_id', $pending->credit_id)
+                ->orWhere(fn ($query) => $query
+                    ->open()
+                    ->whereIn('bank_connection_id', BankConnection::query()->select('id')->where('user_id', $pending->connection->user_id)))
+                ->pluck('expense_id')
+                ->all()));
+            $next = $ledger->anotherExpenseFor($pending->credit, $except);
+
+            if ($next !== null) {
+                PendingCardJoin::query()->insertOrIgnore([
+                    'bank_connection_id' => $pending->bank_connection_id,
+                    'credit_id' => $pending->credit_id,
+                    'expense_id' => $next->id,
+                    'created_at' => now(),
+                ]);
+            }
+
+            return $next;
+        });
+
+        if ($next === false) {
+            $this->complain('Este pagamento já foi resolvido em outra tela.');
+
+            return;
+        }
+
+        $apart = "Ficaram separados: a despesa continua em {$pending->expense->account->name} e o pagamento em {$pending->credit->account->name}.";
+
+        if ($next !== null) {
+            $next->loadMissing('account');
+            $this->say("{$apart} Há outra despesa do mesmo valor que pode ser este pagamento: “{$next->description}” de {$next->account->name} em {$next->occurred_on->format('d/m/Y')}. Confira abaixo.");
+
+            return;
+        }
+
+        $this->say("{$apart} Se mudar de ideia, abra a despesa e escolha \"É pagamento de fatura\".");
     }
 
     public function sync(int $id): void
@@ -267,7 +335,8 @@ class BankConnections extends Component
         // A sync that started before the disconnect may still be writing what waits for the person.
         $waiting = DB::transaction(function () use ($connection, $ledger): int {
             $ledger->lockImports($connection->user_id);
-            $waiting = $connection->pendingCardJoins()->open()->count();
+            // Payments, not pairs: one payment may wait with two expenses.
+            $waiting = $connection->pendingCardJoins()->open()->distinct()->count('credit_id');
 
             if ($waiting === 0) {
                 $connection->forceFill(['archived_at' => now()])->save();
@@ -327,7 +396,8 @@ class BankConnections extends Component
 
     private function findPending(int $id): ?PendingCardJoin
     {
-        $pending = PendingCardJoin::query()->with(['connection', 'credit.account', 'expense.account'])->find($id);
+        // One the person left apart is settled: a page opened before cannot join it.
+        $pending = PendingCardJoin::query()->whereNull('dismissed_at')->with(['connection', 'credit.account', 'expense.account'])->find($id);
 
         if ($pending === null) {
             return null;

@@ -11,6 +11,7 @@ use App\Finance\Ledger;
 use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
+use App\Models\PendingCardJoin;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Rules\ValidMoney;
@@ -89,9 +90,14 @@ class CardInvoices extends Component
         $summary = $this->selected($this->summaries());
         abort_if($summary === null, 404);
 
+        if ($this->coveredByAwaiting($summary)) {
+            return;
+        }
+
         $this->resetErrorBag();
         $this->payFrom = '';
-        $this->payAmount = $summary->remaining()->toInput();
+        // A payment that came to the card and waits to be confirmed already pays part of it.
+        $this->payAmount = $summary->remainingAfterAwaiting()->toInput();
         $this->payOn = CarbonImmutable::today()->toDateString();
         $this->payKey = (string) Str::uuid();
         $this->showPayment = true;
@@ -101,6 +107,12 @@ class CardInvoices extends Component
     {
         $summary = $this->selected($this->summaries());
         abort_if($summary === null, 404);
+
+        if ($this->coveredByAwaiting($summary)) {
+            $this->showPayment = false;
+
+            return;
+        }
 
         $this->validate([
             'payFrom' => ['required', 'integer'],
@@ -131,6 +143,21 @@ class CardInvoices extends Component
         $this->say('Pagamento de '.Money::parse($this->payAmount)->format().' registrado.');
     }
 
+    /**
+     * Nothing to pay here until the person confirms the payment that came to the card: the
+     * ledger, counting it already, would refuse the invoice as paid.
+     */
+    private function coveredByAwaiting(InvoiceSummary $summary): bool
+    {
+        if (! $summary->remainingAfterAwaiting()->isZero() || $summary->remaining()->isZero()) {
+            return false;
+        }
+
+        $this->complain('O pagamento a confirmar já cobre esta fatura: confirme em Conexões bancárias.');
+
+        return true;
+    }
+
     public function closeModal(): void
     {
         $this->showPayment = false;
@@ -142,17 +169,25 @@ class CardInvoices extends Component
         $summaries = $this->summaries();
         $selected = $this->selected($summaries);
         $balance = app(AccountBalances::class)->for($this->user())[$account->id];
+        $items = $selected === null ? collect() : Transaction::query()
+            ->where('invoice_id', $selected->invoice->id)
+            ->with(['category:id,name'])
+            ->orderBy('occurred_on')
+            ->orderBy('id')
+            ->get();
 
         return view('livewire.cards.card-invoices', [
             'account' => $account,
             'summaries' => $summaries,
             'selected' => $selected,
-            'items' => $selected === null ? collect() : Transaction::query()
-                ->where('invoice_id', $selected->invoice->id)
-                ->with(['category:id,name'])
-                ->orderBy('occurred_on')
-                ->orderBy('id')
-                ->get(),
+            'items' => $items,
+            // The payments on this invoice still waiting to be joined on the connections page.
+            'awaitingIds' => $selected === null || $selected->awaiting->isZero() ? [] : array_map(intval(...), PendingCardJoin::query()
+                ->open()
+                ->whereIn('credit_id', $items->where('paid', true)->modelKeys())
+                ->distinct()
+                ->pluck('credit_id')
+                ->all()),
             'limit' => $account->credit_limit ?? Money::zero(),
             'used' => $balance->negate(),
             'available' => ($account->credit_limit ?? Money::zero())->add($balance),
@@ -165,7 +200,7 @@ class CardInvoices extends Component
      */
     private function summaries(): array
     {
-        return InvoiceSummary::forCard($this->account());
+        return InvoiceSummary::forCard($this->account(), awaitingApart: true);
     }
 
     /**

@@ -66,6 +66,24 @@ class PendingCardJoin extends Model
     }
 
     /**
+     * The entries of one side (credit_id or expense_id) that some pair of this person still waits
+     * with: a sync must not offer one of them with another entry too, or joining either pair would
+     * take the other's along without a word.
+     *
+     * @param  'credit_id'|'expense_id'  $side
+     * @return list<int>
+     */
+    public static function taken(int $userId, string $side): array
+    {
+        return array_values(array_map(intval(...), self::query()
+            ->open()
+            ->whereIn('bank_connection_id', BankConnection::query()->select('id')->where('user_id', $userId))
+            ->distinct()
+            ->pluck($side)
+            ->all()));
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array

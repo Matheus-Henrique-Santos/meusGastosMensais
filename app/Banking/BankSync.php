@@ -4,6 +4,7 @@ namespace App\Banking;
 
 use App\Enums\AccountType;
 use App\Enums\ConnectionStatus;
+use App\Enums\TransactionType;
 use App\Finance\InvalidEntry;
 use App\Finance\Ledger;
 use App\Import\StatementImporter;
@@ -13,6 +14,7 @@ use App\Models\BankAccountLink;
 use App\Models\BankConnection;
 use App\Models\ImportBatch;
 use App\Models\PendingCardJoin;
+use App\Models\Transaction;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +79,8 @@ class BankSync
                     $written += $this->importWhileLinked($connection, $link, $account, $chunk);
                 }
 
+                $this->offerFreedExpenses($connection, $link, $account);
+
                 // Linked to another account meanwhile, that one still has to read everything.
                 BankAccountLink::query()->whereKey($link->id)->where('account_id', $account->id)->update(['synced_through' => $today->toDateString()]);
             }
@@ -116,6 +120,75 @@ class BankSync
             $this->awaitConfirmation($connection, $pairs);
 
             return $batch->imported_count;
+        });
+    }
+
+    /**
+     * A payment of this card that a sync brought while the expense it seems to be waited with
+     * another payment (see PendingCardJoin::taken) gets that expense once the person left the
+     * other pair apart: only such an expense, so that one the person declined on a statement
+     * file is not asked again. Joined instead, the expense is gone and nothing changes here.
+     */
+    private function offerFreedExpenses(BankConnection $connection, BankAccountLink $link, Account $account): void
+    {
+        if (! $account->isCreditCard()) {
+            return;
+        }
+
+        DB::transaction(function () use ($connection, $link, $account): void {
+            $this->ledger->lockImports($account->user_id);
+
+            if (! BankAccountLink::query()->whereKey($link->id)->where('account_id', $account->id)->exists()) {
+                return;
+            }
+
+            $connections = BankConnection::query()->select('id')->where('user_id', $account->user_id);
+            $dismissed = PendingCardJoin::query()
+                ->whereNotNull('dismissed_at')
+                ->whereIn('bank_connection_id', $connections)
+                ->whereHas('expense', fn ($query) => $query->whereNull('transfer_id')->where('type', TransactionType::Expense))
+                ->get(['credit_id', 'expense_id']);
+
+            if ($dismissed->isEmpty()) {
+                return;
+            }
+
+            $waiting = Transaction::query()
+                ->where('account_id', $account->id)
+                ->where('type', TransactionType::Income)
+                ->where('invoice_payment', true)
+                ->whereNull('transfer_id')
+                ->where('occurred_on', '>=', CarbonImmutable::today()->subDays(self::INITIAL_DAYS)->toDateString())
+                ->whereHas('importBatch', fn ($query) => $query->where('format', 'api'))
+                ->whereNotIn('id', PendingCardJoin::query()->open()->select('credit_id'))
+                ->orderBy('occurred_on')
+                ->orderBy('id')
+                ->get();
+
+            $taken = PendingCardJoin::taken($account->user_id, 'expense_id');
+            $now = now();
+
+            foreach ($waiting as $credit) {
+                $own = $dismissed->where('credit_id', $credit->id)->pluck('expense_id')->map(intval(...))->all();
+                $freed = array_values(array_diff(
+                    $dismissed->where('credit_id', '!=', $credit->id)->pluck('expense_id')->map(intval(...))->unique()->all(),
+                    $own,
+                    $taken,
+                ));
+                $expense = $this->ledger->anotherExpenseFor($credit, [], $freed);
+
+                if ($expense === null) {
+                    continue;
+                }
+
+                PendingCardJoin::query()->insertOrIgnore([
+                    'bank_connection_id' => $connection->id,
+                    'credit_id' => $credit->id,
+                    'expense_id' => $expense->id,
+                    'created_at' => $now,
+                ]);
+                $taken[] = $expense->id;
+            }
         });
     }
 

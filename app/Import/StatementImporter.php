@@ -7,6 +7,7 @@ use App\Finance\Categorizer;
 use App\Finance\Ledger;
 use App\Models\Account;
 use App\Models\ImportBatch;
+use App\Models\PendingCardJoin;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -30,9 +31,10 @@ class StatementImporter
 
     /**
      * @param  list<StatementLine>  $lines
+     * @param  list<int>  $taken  entries of the other account no line may be joined with
      * @return list<PreviewRow>
      */
-    public function preview(Account $account, array $lines): array
+    public function preview(Account $account, array $lines, array $taken = []): array
     {
         if (count($lines) > self::MAX_LINES) {
             throw StatementParseError::tooManyLines(self::MAX_LINES);
@@ -56,7 +58,7 @@ class StatementImporter
         $payments = new CardPayments($account);
         $rows = [];
         $seen = [];
-        $joined = [];
+        $joined = $taken;
         $duplicates = [];
 
         foreach ($lines as $index => $line) {
@@ -157,7 +159,10 @@ class StatementImporter
             // Each import has to see the payment that the one of the other account wrote.
             $this->ledger->lockImports($account->user_id);
 
-            $rows = $this->preview($account, $lines);
+            // With nobody looking, an entry that already waits with another payment stays out of
+            // reach (see PendingCardJoin::taken); the person sees, and decides, what a file brings.
+            $taken = $join === [] ? PendingCardJoin::taken($account->user_id, $account->isCreditCard() ? 'expense_id' : 'credit_id') : [];
+            $rows = $this->preview($account, $lines, $taken);
             $batch = new ImportBatch([
                 'filename' => mb_substr($filename, 0, 255),
                 'format' => $format,

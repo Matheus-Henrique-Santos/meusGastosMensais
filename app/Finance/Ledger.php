@@ -600,8 +600,9 @@ class Ledger
      * debited on the same day) leave the matcher only its best guess.
      *
      * @param  list<int>  $except
+     * @param  list<int>|null  $among  only these, when given
      */
-    public function anotherExpenseFor(Transaction $credit, array $except): ?Transaction
+    public function anotherExpenseFor(Transaction $credit, array $except, ?array $among = null): ?Transaction
     {
         $credit->loadMissing('account');
 
@@ -611,12 +612,19 @@ class Ledger
 
         $line = new StatementLine(CarbonImmutable::parse($credit->occurred_on), $credit->amount, $credit->description);
 
-        return $this->expenseToJoin($credit->account, $line, except: $except);
+        return $this->expenseToJoin($credit->account, $line, except: $except, among: $among);
     }
 
-    /** @param  list<int>  $except */
-    private function expenseToJoin(Account $card, StatementLine $line, array $except = [], bool $lock = false, ?int $only = null): ?Transaction
+    /**
+     * @param  list<int>  $except
+     * @param  list<int>|null  $among
+     */
+    private function expenseToJoin(Account $card, StatementLine $line, array $except = [], bool $lock = false, ?int $only = null, ?array $among = null): ?Transaction
     {
+        if ($among === []) {
+            return null;
+        }
+
         $expenses = CardPayments::near(Transaction::query(), $line->date)
             ->where('user_id', $card->user_id)
             ->where('type', TransactionType::Expense)
@@ -627,6 +635,7 @@ class Ledger
             ->whereHas('account', fn ($query) => $query->where('type', '!=', AccountType::CreditCard))
             ->whereKeyNot($except)
             ->when($only !== null, fn ($query) => $query->whereKey($only))
+            ->when($among !== null, fn ($query) => $query->whereKey($among))
             ->orderBy('id')
             ->when($lock, fn ($query) => $query->lockForUpdate())
             ->get();

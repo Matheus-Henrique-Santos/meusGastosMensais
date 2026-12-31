@@ -69,6 +69,9 @@
                         @unless ($selected->awaiting->isZero())
                             <p class="mt-1 text-sm text-pending-700" data-awaiting>Pagamento de {{ $selected->awaiting->format() }} a confirmar: chegou ao cartão e fica fora do pago até você juntar com a despesa do banco em <a href="{{ route('banking.index') }}" class="font-medium underline">Conexões bancárias</a></p>
                         @endunless
+                        @unless ($selected->awaitingCarried->isZero())
+                            <p class="mt-1 text-sm text-pending-700" data-awaiting-carried>Crédito de {{ $selected->awaitingCarried->format() }} a confirmar trazido da fatura anterior</p>
+                        @endunless
                         @unless ($selected->carried->isZero())
                             <p class="mt-1 text-sm text-income-700" data-carried>Crédito de {{ $selected->carried->format() }} trazido da fatura anterior</p>
                         @endunless
@@ -88,9 +91,12 @@
                             </div>
                             <div><dt class="text-ink-500">Falta</dt><dd class="font-semibold text-ink-900 tabular-nums" data-remaining>{{ $selected->remaining()->format() }}</dd></div>
                         </dl>
-                        @unless ($selected->remaining()->isZero())
+                        @if (! $selected->remainingAfterAwaiting()->isZero())
                             <x-button wire:click="openPayment">Pagar fatura</x-button>
-                        @endunless
+                        @elseif (! $selected->remaining()->isZero())
+                            {{-- Paid by what came to the card: what is left is confirming it, not paying again. --}}
+                            <x-button variant="secondary" :href="route('banking.index')" data-confirm-awaiting>Confirmar pagamento</x-button>
+                        @endif
                     </div>
                 </header>
 

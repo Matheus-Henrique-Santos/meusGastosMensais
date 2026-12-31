@@ -96,18 +96,28 @@ it('leaves the ledger counting the payment as it did, to point payments at invoi
         ->and($summary->status())->toBe(InvoiceStatus::Paid);
 });
 
-it('shows the payment apart on the invoice and suggests paying only what it does not cover', function () {
+it('shows the payment apart on the invoice and asks to confirm it instead of paying again', function () {
     Livewire::actingAs($this->user)
         ->withQueryParams(['fatura' => '2026-12'])
         ->test(CardInvoices::class, ['accountId' => $this->card->id])
         ->assertSee('Pagamento de R$ 700,00 a confirmar')
         ->assertSee('+ R$ 700,00 a confirmar')
         ->assertSee('Pagamento a confirmar')
-        ->assertSee('A confirmar')
+        ->assertSeeHtml('data-status>A confirmar</span>')
         ->assertDontSee('Vencida')
+        ->assertDontSee('Pagar fatura')
+        ->assertSee('Confirmar pagamento')
+        // The ledger counts that payment already and would refuse the invoice as paid.
         ->call('openPayment')
-        ->assertSet('payAmount', '0,00')
-        ->assertSee('já chegaram ao cartão e esperam você confirmar em Conexões bancárias');
+        ->assertSet('showPayment', false)
+        ->assertSet('problem', 'O pagamento a confirmar já cobre esta fatura: confirme em Conexões bancárias.')
+        ->set('payFrom', (string) $this->checking->id)
+        ->set('payAmount', '700,00')
+        ->set('payOn', '2026-12-20')
+        ->call('pay')
+        ->assertHasNoErrors();
+
+    expect(Transaction::query()->whereNotNull('transfer_id')->count())->toBe(0);
 });
 
 it('suggests the difference when the payment waiting covers only part of the invoice', function () {
@@ -124,7 +134,42 @@ it('suggests the difference when the payment waiting covers only part of the inv
         ->withQueryParams(['fatura' => '2026-12'])
         ->test(CardInvoices::class, ['accountId' => $this->card->id])
         ->call('openPayment')
-        ->assertSet('payAmount', '50,00');
+        ->assertSet('payAmount', '50,00')
+        ->assertSee('já chegaram ao cartão e esperam você confirmar em Conexões bancárias')
+        ->set('payFrom', (string) $this->checking->id)
+        ->call('pay')
+        ->assertHasNoErrors()
+        ->assertSet('notice', 'Pagamento de R$ 50,00 registrado.');
+
+    $summary = ($this->summaryOf)(true);
+
+    expect($summary->paid->cents)->toBe(5000)
+        ->and($summary->remainingAfterAwaiting()->cents)->toBe(0)
+        ->and($summary->status())->toBe(InvoiceStatus::AwaitingConfirmation);
+});
+
+it('carries what the payment waiting leaves over to the next invoice, as the ledger does', function () {
+    // December owes 500 and January 200: the 700 that came to the card pay both.
+    $this->purchase->forceFill(['amount' => Money::fromCents(-50000)])->save();
+    app(Ledger::class)->purchase($this->user, new Entry(TransactionType::Expense, Money::parse('200,00'), CarbonImmutable::parse('2026-12-05'), 'Mercado', $this->card->id));
+    $this->travelTo(CarbonImmutable::parse('2027-01-15 10:00'));
+
+    [$december, $january] = InvoiceSummary::forCard($this->card, awaitingApart: true);
+
+    expect([$december->total->cents, $december->awaiting->cents, $december->remainingAfterAwaiting()->cents, $december->awaitingLeft()->cents])->toBe([50000, 70000, 0, 20000])
+        ->and([$january->total->cents, $january->awaitingCarried->cents, $january->remainingAfterAwaiting()->cents])->toBe([20000, 20000, 0])
+        ->and($january->status())->toBe(InvoiceStatus::AwaitingConfirmation);
+
+    // What the screen suggests paying is what the ledger, counting the payment already, sees owed.
+    foreach (InvoiceSummary::forCard($this->card) as $i => $ledger) {
+        expect(InvoiceSummary::forCard($this->card, awaitingApart: true)[$i]->remainingAfterAwaiting()->cents)->toBe($ledger->remaining()->cents);
+    }
+
+    Livewire::actingAs($this->user)
+        ->withQueryParams(['fatura' => '2027-01'])
+        ->test(CardInvoices::class, ['accountId' => $this->card->id])
+        ->assertSee('Crédito de R$ 200,00 a confirmar trazido da fatura anterior')
+        ->assertDontSee('Pagar fatura');
 });
 
 it('counts the payment as paid once it is joined with the expense of the bank', function () {
@@ -141,7 +186,7 @@ it('counts the payment as paid once it is joined with the expense of the bank', 
         ->withQueryParams(['fatura' => '2026-12'])
         ->test(CardInvoices::class, ['accountId' => $this->card->id])
         ->assertDontSee('a confirmar')
-        ->assertSee('Paga');
+        ->assertSeeHtml('data-status>Paga</span>');
 });
 
 it('goes back to counting the credit as before when the person leaves them apart', function () {

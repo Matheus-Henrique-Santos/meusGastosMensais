@@ -90,6 +90,10 @@ class CardInvoices extends Component
         $summary = $this->selected($this->summaries());
         abort_if($summary === null, 404);
 
+        if ($this->coveredByAwaiting($summary)) {
+            return;
+        }
+
         $this->resetErrorBag();
         $this->payFrom = '';
         // A payment that came to the card and waits to be confirmed already pays part of it.
@@ -103,6 +107,12 @@ class CardInvoices extends Component
     {
         $summary = $this->selected($this->summaries());
         abort_if($summary === null, 404);
+
+        if ($this->coveredByAwaiting($summary)) {
+            $this->showPayment = false;
+
+            return;
+        }
 
         $this->validate([
             'payFrom' => ['required', 'integer'],
@@ -133,6 +143,21 @@ class CardInvoices extends Component
         $this->say('Pagamento de '.Money::parse($this->payAmount)->format().' registrado.');
     }
 
+    /**
+     * Nothing to pay here until the person confirms the payment that came to the card: the
+     * ledger, counting it already, would refuse the invoice as paid.
+     */
+    private function coveredByAwaiting(InvoiceSummary $summary): bool
+    {
+        if (! $summary->remainingAfterAwaiting()->isZero() || $summary->remaining()->isZero()) {
+            return false;
+        }
+
+        $this->complain('O pagamento a confirmar já cobre esta fatura: confirme em Conexões bancárias.');
+
+        return true;
+    }
+
     public function closeModal(): void
     {
         $this->showPayment = false;
@@ -159,7 +184,7 @@ class CardInvoices extends Component
             // The payments on this invoice still waiting to be joined on the connections page.
             'awaitingIds' => $selected === null || $selected->awaiting->isZero() ? [] : array_map(intval(...), PendingCardJoin::query()
                 ->open()
-                ->whereIn('credit_id', $items->modelKeys())
+                ->whereIn('credit_id', $items->where('paid', true)->modelKeys())
                 ->distinct()
                 ->pluck('credit_id')
                 ->all()),

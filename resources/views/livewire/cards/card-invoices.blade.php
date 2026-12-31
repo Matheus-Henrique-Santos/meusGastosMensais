@@ -57,7 +57,7 @@
                             <span @class([
                                 'rounded-full px-2.5 py-0.5 text-xs font-semibold',
                                 'bg-brand-50 text-brand-700' => $status === \App\Finance\InvoiceStatus::Open,
-                                'bg-pending-50 text-pending-700' => $status === \App\Finance\InvoiceStatus::Closed,
+                                'bg-pending-50 text-pending-700' => in_array($status, [\App\Finance\InvoiceStatus::Closed, \App\Finance\InvoiceStatus::AwaitingConfirmation], true),
                                 'bg-income-50 text-income-700' => $status === \App\Finance\InvoiceStatus::Paid,
                                 'bg-expense-50 text-expense-700' => $status === \App\Finance\InvoiceStatus::Overdue,
                             ]) data-status>{{ $status->label() }}</span>
@@ -65,6 +65,9 @@
                         <p class="mt-1 text-sm text-ink-500">Fecha em {{ $selected->invoice->closing_on->format('d/m/Y') }} · vence em {{ $selected->invoice->due_on->format('d/m/Y') }}</p>
                         @unless ($selected->pending->isZero())
                             <p class="mt-1 text-sm text-pending-700" data-pending>Mais {{ $selected->pending->format() }} previstos, fora do total até você confirmar a cobrança</p>
+                        @endunless
+                        @unless ($selected->awaiting->isZero())
+                            <p class="mt-1 text-sm text-pending-700" data-awaiting>Pagamento de {{ $selected->awaiting->format() }} a confirmar: chegou ao cartão e fica fora do pago até você juntar com a despesa do banco em <a href="{{ route('banking.index') }}" class="font-medium underline">Conexões bancárias</a></p>
                         @endunless
                         @unless ($selected->carried->isZero())
                             <p class="mt-1 text-sm text-income-700" data-carried>Crédito de {{ $selected->carried->format() }} trazido da fatura anterior</p>
@@ -76,7 +79,13 @@
                     <div class="flex w-full flex-wrap items-center justify-between gap-4 sm:w-auto sm:flex-nowrap sm:gap-6">
                         <dl class="grid grid-cols-3 gap-4 text-right text-sm whitespace-nowrap sm:gap-6">
                             <div><dt class="text-ink-500">Total</dt><dd class="font-semibold text-ink-900 tabular-nums" data-total>{{ $selected->total->format() }}</dd></div>
-                            <div><dt class="text-ink-500">Pago</dt><dd class="font-semibold text-income-600 tabular-nums">{{ $selected->paid->format() }}</dd></div>
+                            <div>
+                                <dt class="text-ink-500">Pago</dt>
+                                <dd class="font-semibold text-income-600 tabular-nums">{{ $selected->paid->format() }}</dd>
+                                @unless ($selected->awaiting->isZero())
+                                    <dd class="text-xs whitespace-normal text-pending-700 tabular-nums" data-awaiting-paid>+ {{ $selected->awaiting->format() }} a confirmar</dd>
+                                @endunless
+                            </div>
                             <div><dt class="text-ink-500">Falta</dt><dd class="font-semibold text-ink-900 tabular-nums" data-remaining>{{ $selected->remaining()->format() }}</dd></div>
                         </dl>
                         @unless ($selected->remaining()->isZero())
@@ -91,7 +100,7 @@
                             <span class="w-14 shrink-0 text-ink-500 tabular-nums">{{ $item->occurred_on->format('d/m') }}</span>
                             <div class="min-w-0 flex-1">
                                 <p class="truncate font-medium text-ink-900">{{ $item->description }}</p>
-                                <p class="truncate text-xs text-ink-500">{{ $item->isTransfer() ? 'Pagamento' : ($item->category?->name ?? 'Sem categoria') }}{{ $item->paid ? '' : ' · pendente' }}</p>
+                                <p class="truncate text-xs text-ink-500">{{ $item->isTransfer() ? 'Pagamento' : (in_array($item->id, $awaitingIds, true) ? 'Pagamento a confirmar' : ($item->category?->name ?? 'Sem categoria')) }}{{ $item->paid ? '' : ' · pendente' }}</p>
                             </div>
                             <span @class(['shrink-0 font-semibold tabular-nums', 'text-income-600' => ! $item->amount->isNegative(), 'text-ink-900' => $item->amount->isNegative()])>
                                 {{ $item->amount->negate()->format() }}
@@ -138,6 +147,9 @@
                         @error('payOn') <p id="{{ \App\Support\FieldError::id('payOn') }}" class="field-error">{{ $message }}</p> @enderror
                     </div>
                 </div>
+                @unless ($selected->awaiting->isZero())
+                    <p class="rounded-xl bg-pending-50 px-3 py-2 text-sm text-pending-700" data-awaiting-hint>{{ $selected->awaiting->format() }} já chegaram ao cartão e esperam você confirmar em Conexões bancárias: o valor sugerido não conta de novo esse pagamento.</p>
+                @endunless
                 <p class="text-xs text-ink-500">O pagamento é uma transferência: sai da conta escolhida e libera o limite do cartão. Pagamento parcial também vale.</p>
                 <div class="flex justify-end gap-2 pt-2">
                     <x-button variant="secondary" wire:click="closeModal">Cancelar</x-button>

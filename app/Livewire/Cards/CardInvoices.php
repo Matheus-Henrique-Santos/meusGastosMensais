@@ -11,6 +11,7 @@ use App\Finance\Ledger;
 use App\Livewire\Concerns\ForgetsErrorsOfEditedFields;
 use App\Livewire\Concerns\ShowsFeedback;
 use App\Models\Account;
+use App\Models\PendingCardJoin;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Rules\ValidMoney;
@@ -91,7 +92,8 @@ class CardInvoices extends Component
 
         $this->resetErrorBag();
         $this->payFrom = '';
-        $this->payAmount = $summary->remaining()->toInput();
+        // A payment that came to the card and waits to be confirmed already pays part of it.
+        $this->payAmount = $summary->remainingAfterAwaiting()->toInput();
         $this->payOn = CarbonImmutable::today()->toDateString();
         $this->payKey = (string) Str::uuid();
         $this->showPayment = true;
@@ -142,17 +144,25 @@ class CardInvoices extends Component
         $summaries = $this->summaries();
         $selected = $this->selected($summaries);
         $balance = app(AccountBalances::class)->for($this->user())[$account->id];
+        $items = $selected === null ? collect() : Transaction::query()
+            ->where('invoice_id', $selected->invoice->id)
+            ->with(['category:id,name'])
+            ->orderBy('occurred_on')
+            ->orderBy('id')
+            ->get();
 
         return view('livewire.cards.card-invoices', [
             'account' => $account,
             'summaries' => $summaries,
             'selected' => $selected,
-            'items' => $selected === null ? collect() : Transaction::query()
-                ->where('invoice_id', $selected->invoice->id)
-                ->with(['category:id,name'])
-                ->orderBy('occurred_on')
-                ->orderBy('id')
-                ->get(),
+            'items' => $items,
+            // The payments on this invoice still waiting to be joined on the connections page.
+            'awaitingIds' => $selected === null || $selected->awaiting->isZero() ? [] : array_map(intval(...), PendingCardJoin::query()
+                ->open()
+                ->whereIn('credit_id', $items->modelKeys())
+                ->distinct()
+                ->pluck('credit_id')
+                ->all()),
             'limit' => $account->credit_limit ?? Money::zero(),
             'used' => $balance->negate(),
             'available' => ($account->credit_limit ?? Money::zero())->add($balance),
@@ -165,7 +175,7 @@ class CardInvoices extends Component
      */
     private function summaries(): array
     {
-        return InvoiceSummary::forCard($this->account());
+        return InvoiceSummary::forCard($this->account(), awaitingApart: true);
     }
 
     /**

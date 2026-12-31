@@ -8,6 +8,8 @@ enum InvoiceStatus: string
     case Closed = 'closed';
     case Paid = 'paid';
     case Overdue = 'overdue';
+    /** Closed, and what it owes is covered by a payment that still waits to be confirmed. */
+    case AwaitingConfirmation = 'awaiting_confirmation';
 
     public function label(): string
     {
@@ -16,6 +18,7 @@ enum InvoiceStatus: string
             self::Closed => 'Fechada',
             self::Paid => 'Paga',
             self::Overdue => 'Vencida',
+            self::AwaitingConfirmation => 'A confirmar',
         };
     }
 }

@@ -7,6 +7,7 @@ use App\Enums\ConnectionStatus;
 use App\Enums\TransactionType;
 use App\Finance\InvalidEntry;
 use App\Finance\Ledger;
+use App\Import\CardPayments;
 use App\Import\StatementImporter;
 use App\Import\StatementLine;
 use App\Models\Account;
@@ -126,8 +127,10 @@ class BankSync
     /**
      * A payment of this card that a sync brought while the expense it seems to be waited with
      * another payment (see PendingCardJoin::taken) gets that expense once the person left the
-     * other pair apart: only such an expense, so that one the person declined on a statement
-     * file is not asked again. Joined instead, the expense is gone and nothing changes here.
+     * other pair apart: only an expense whose pair was open when the payment came in, so that one
+     * the person declined on a statement file is not asked again. Joined instead, the expense is
+     * gone and nothing changes here; a pair that went away otherwise (its payment deleted, or
+     * joined by hand with another expense) frees nothing, and the expense waits for the person.
      */
     private function offerFreedExpenses(BankConnection $connection, BankAccountLink $link, Account $account): void
     {
@@ -143,11 +146,15 @@ class BankSync
             }
 
             $connections = BankConnection::query()->select('id')->where('user_id', $account->user_id);
+            $since = CarbonImmutable::today()->subDays(self::INITIAL_DAYS);
             $dismissed = PendingCardJoin::query()
                 ->whereNotNull('dismissed_at')
                 ->whereIn('bank_connection_id', $connections)
-                ->whereHas('expense', fn ($query) => $query->whereNull('transfer_id')->where('type', TransactionType::Expense))
-                ->get(['credit_id', 'expense_id']);
+                ->whereHas('expense', fn ($query) => $query
+                    ->whereNull('transfer_id')
+                    ->where('type', TransactionType::Expense)
+                    ->where('occurred_on', '>=', $since->subDays(CardPayments::DAYS)->toDateString()))
+                ->get(['credit_id', 'expense_id', 'created_at', 'dismissed_at']);
 
             if ($dismissed->isEmpty()) {
                 return;
@@ -158,9 +165,9 @@ class BankSync
                 ->where('type', TransactionType::Income)
                 ->where('invoice_payment', true)
                 ->whereNull('transfer_id')
-                ->where('occurred_on', '>=', CarbonImmutable::today()->subDays(self::INITIAL_DAYS)->toDateString())
+                ->where('occurred_on', '>=', $since->toDateString())
                 ->whereHas('importBatch', fn ($query) => $query->where('format', 'api'))
-                ->whereNotIn('id', PendingCardJoin::query()->open()->select('credit_id'))
+                ->whereNotIn('id', PendingCardJoin::query()->open()->whereIn('bank_connection_id', $connections)->select('credit_id'))
                 ->orderBy('occurred_on')
                 ->orderBy('id')
                 ->get();
@@ -170,11 +177,26 @@ class BankSync
 
             foreach ($waiting as $credit) {
                 $own = $dismissed->where('credit_id', $credit->id)->pluck('expense_id')->map(intval(...))->all();
+                // Only an expense this payment came in too late for: another pair was waiting with it.
                 $freed = array_values(array_diff(
-                    $dismissed->where('credit_id', '!=', $credit->id)->pluck('expense_id')->map(intval(...))->unique()->all(),
+                    $dismissed
+                        ->filter(fn (PendingCardJoin $pair): bool => $pair->credit_id !== $credit->id
+                            && $pair->dismissed_at !== null
+                            && $credit->created_at->gte($pair->created_at)
+                            && $credit->created_at->lte($pair->dismissed_at))
+                        ->pluck('expense_id')
+                        ->map(intval(...))
+                        ->unique()
+                        ->all(),
                     $own,
                     $taken,
                 ));
+
+                if ($freed === []) {
+                    continue;
+                }
+
+                $credit->setRelation('account', $account);
                 $expense = $this->ledger->anotherExpenseFor($credit, [], $freed);
 
                 if ($expense === null) {

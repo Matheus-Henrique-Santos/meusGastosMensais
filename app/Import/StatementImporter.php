@@ -145,7 +145,7 @@ class StatementImporter
      */
     public function importForReview(User $user, Account $account, array $lines, string $filename, string $format): array
     {
-        return $this->write($user, $account, $lines, $filename, $format, []);
+        return $this->write($user, $account, $lines, $filename, $format, [], review: true);
     }
 
     /**
@@ -153,15 +153,15 @@ class StatementImporter
      * @param  array<string, int>|null  $join
      * @return array{0: ImportBatch, 1: list<array{credit: int, expense: int}>}
      */
-    private function write(User $user, Account $account, array $lines, string $filename, string $format, ?array $join): array
+    private function write(User $user, Account $account, array $lines, string $filename, string $format, ?array $join, bool $review = false): array
     {
-        return DB::transaction(function () use ($user, $account, $lines, $filename, $format, $join): array {
+        return DB::transaction(function () use ($user, $account, $lines, $filename, $format, $join, $review): array {
             // Each import has to see the payment that the one of the other account wrote.
             $this->ledger->lockImports($account->user_id);
 
             // With nobody looking, an entry that already waits with another payment stays out of
             // reach (see PendingCardJoin::taken); the person sees, and decides, what a file brings.
-            $taken = $join === [] ? PendingCardJoin::taken($account->user_id, $account->isCreditCard() ? 'expense_id' : 'credit_id') : [];
+            $taken = $review ? PendingCardJoin::taken($account->user_id, $account->isCreditCard() ? 'expense_id' : 'credit_id') : [];
             $rows = $this->preview($account, $lines, $taken);
             $batch = new ImportBatch([
                 'filename' => mb_substr($filename, 0, 255),

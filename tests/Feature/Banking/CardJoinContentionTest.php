@@ -6,6 +6,7 @@ use App\Enums\TransactionType;
 use App\Import\StatementImporter;
 use App\Import\StatementLine;
 use App\Livewire\Banking\BankConnections;
+use App\Livewire\Imports\ImportStatement;
 use App\Models\Account;
 use App\Models\BankAccountLink;
 use App\Models\BankConnection;
@@ -14,6 +15,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
 /*
@@ -116,6 +118,35 @@ describe('two cards paid on the same day, one expense', function () {
         // The pair left apart is never offered again.
         app(BankSync::class)->sync($this->connection);
         expect(PendingCardJoin::query()->open()->count())->toBe(0);
+    });
+
+    it('does not offer the expense to a payment that came in before the pair was waiting', function () {
+        // Brought earlier: whatever it could be, the person already had the chance to say.
+        $this->greenCredit->forceFill(['created_at' => now()->subDay()])->save();
+
+        Livewire::actingAs($this->user)->test(BankConnections::class)
+            ->call('keepCardPaymentApart', PendingCardJoin::query()->sole()->id);
+
+        app(BankSync::class)->sync($this->connection);
+        expect(PendingCardJoin::query()->open()->count())->toBe(0);
+    });
+
+    it('keeps a line of an uploaded statement an expense when the person unticks the join', function () {
+        Livewire::actingAs($this->user)->test(ImportStatement::class)
+            ->set('accountId', (string) $this->checking->id)
+            ->set('file', UploadedFile::fake()->createWithContent('extrato.csv', "Data;Histórico;Valor\n10/12/2026;PAGTO FATURA CARTAO AZUL;-700,00"))
+            ->call('analyze')
+            ->set('join', [])
+            ->call('confirm')
+            ->assertSet('notice', '1 lançamento importado em Corrente.');
+
+        $line = Transaction::query()->where('account_id', $this->checking->id)->where('description', 'PAGTO FATURA CARTAO AZUL')->sole();
+        $pending = PendingCardJoin::query()->open()->sole();
+
+        expect($line->type)->toBe(TransactionType::Expense)
+            ->and($line->transfer_id)->toBeNull()
+            ->and(Transaction::query()->where('type', TransactionType::Transfer)->exists())->toBeFalse()
+            ->and([$pending->credit_id, $pending->expense_id])->toBe([$this->blueCredit->id, $this->expense->id]);
     });
 
     it('takes nothing from the other payment when the first pair is joined', function () {
